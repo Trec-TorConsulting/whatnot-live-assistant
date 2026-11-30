@@ -86,6 +86,20 @@ The wheel card SHALL show the break name and the spots left as separate wrapping
 - **WHEN** the break title plus the spots-left count do not fit on one line
 - **THEN** both are fully readable and neither is cut off with an ellipsis
 
+### Requirement: Prize title disambiguation and canonical deduplication
+Hosts on Whatnot commonly add trailing duplicate tags (e.g. ` - #1`, ` - #2`, `#1`, `(1)`, `copy 1`, `dup 2`) or leading/trailing ASCII punctuation noise salads (e.g. `poor.://`, `poor‘.,;//‘///•`, `•¥ random (...)`, `<<<~>`) to bypass Whatnot's restriction against duplicate option titles in break spots.
+The system SHALL strip duplicate disambiguation suffixes and punctuation noise salads from named prize titles (preserving envelope placeholders like `Item #1` and 4-digit years like `1921`).
+All prize options sharing the same canonical prize identity and detail SHALL be unified and aggregated into a single slot for odds, EV, hypergeometric calculations, and floor odds.
+The floor calculation SHALL recognize all disambiguated floor spots as a unified floor pool rather than splitting them into dozens of isolated 1-spot prizes.
+
+#### Scenario: 430 Wheat cents with noisy punctuation salads on a 500-spot wheel
+- **WHEN** a wheel has 430 floor Wheat cents titled across 160 noisy variants (e.g. `random (.01) Wheat cent poor.://`, `•¥ random (...) poor‘.,;//‘///••¥`)
+- **THEN** the system unifies them into a single aggregate floor slot with 430 spots left (86% floor probability) under a clean canonical title, and calculates accurate EV and floor loss
+
+#### Scenario: Duplicate named prizes with numbers
+- **WHEN** a wheel contains `2024 1 oz Silver Eagle #1` and `2024 1 oz Silver Eagle #2`
+- **THEN** both spots map to the same canonical identity `2024 1 oz silver eagle`, sharing auto valuations and aggregate counts
+
 ### Requirement: Top and floor
 The wheel card SHALL report the best remaining priced prizes as the top, and the lowest priced prizes you can still win as the floor when they cost less than the top. A high quantity SHALL mark that cheap prize as the floor. It SHALL NOT add a separate most-spots line. Each report SHALL include the name, the value when known, how many are left, and the chance. When a spin price is known, the top and the floor SHALL also say the gain or the loss against that price.
 

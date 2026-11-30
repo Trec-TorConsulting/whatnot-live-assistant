@@ -135,7 +135,7 @@ describe('valuePrizes', () => {
 
   it('processes large wheel breaks with 250+ prizes across 20-item batches without truncation', async () => {
     // Generate 25 distinct prizes repeated to total 250 spots
-    const distinctPrizes = Array.from({ length: 25 }, (_, i) => p(`COIN TIER #${i + 1}`));
+    const distinctPrizes = Array.from({ length: 25 }, (_, i) => p(`COIN TYPE ${i + 1} PROOF`));
     const largeList = Array.from({ length: 250 }, (_, i) => distinctPrizes[i % 25]!);
     
     let batchCount = 0;
@@ -160,7 +160,7 @@ describe('valuePrizes', () => {
     expect(batchCount).toBe(2);
     const v = values();
     for (let i = 1; i <= 25; i++) {
-      expect(v[`coin tier ${i}`]).toMatchObject({ source: 'ai', low: 15, high: 25 });
+      expect(v[`coin type ${i} proof`]).toMatchObject({ source: 'ai', low: 15, high: 25 });
     }
   });
 });

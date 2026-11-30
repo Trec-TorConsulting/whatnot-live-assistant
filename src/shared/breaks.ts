@@ -88,29 +88,6 @@ export const prizeDetail = (description: unknown) =>
 
 export const prizeKey = (title: string) => title.trim().toLowerCase().replace(/\s+/g, ' ');
 
-// Titles that name one prize and then add punctuation so Whatnot stores them as different spots.
-// "random (.01) Wheat cent poor.://" and "random (.01) Wheat cent poor\\{]]{{" are one prize.
-// Decimals and fractions stay ("1.51", "1/10", ".10"), and so does a slash between words ("rip/ship").
-export const prizeIdentity = (title: string) =>
-  title
-    .toLowerCase()
-    .replace(/(\d)\s*([./])\s*(\d)/g, '$1$2$3')
-    .replace(/[^\p{L}\p{N}./]+/gu, ' ')
-    .replace(/(?<!\d)\.(?!\d)/g, ' ')
-    .replace(/(?<![\p{L}\d])\/|\/(?![\p{L}\d])/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-// Same title in two conditions is two different prizes.
-export const prizeValueKey = (p: { title: string; detail: string }) => prizeKey(p.detail ? `${p.title} | ${p.detail}` : p.title);
-
-// The price cache key. Punctuation variants share one value; a normal title keeps prizeValueKey.
-export const prizePriceKey = (p: { title: string; detail: string }) => {
-  const title = prizeIdentity(p.title);
-  const detail = prizeKey(p.detail);
-  return detail ? `${title} | ${detail}` : title;
-};
-
 // Envelope wheels list their big prizes as "ENVELOPE #3" (or "LOPE 3", "MYSTERY BAG #1") and show
 // what each one holds on camera. The title names no item, so it can't be valued by name.
 const HIDDEN_PRIZE_RE =
@@ -125,6 +102,129 @@ export const isHiddenPrize = (title: string) => HIDDEN_PRIZE_RE.test(title.trim(
 
 // "Family Pack #7" with detail "Envelope" is hidden even though the title is a product name.
 export const isHiddenSpot = (p: { title: string; detail?: string }) => isHiddenPrize(p.title) || isHiddenPrize(p.detail ?? '');
+
+// 4-digit years (1700-2099) must never be stripped as duplicate disambiguation suffixes.
+const isYear = (s: string) => /^(?:1[7-9]\d{2}|20\d{2})$/.test(s);
+
+// Detects trailing duplicate disambiguation markers added by hosts to bypass Whatnot's dup checks.
+// Examples: " - #1", " - 2", " #42", " (1)", " [2]", " copy 1", " dup 2", " pt 1", " - A", " (A)"
+const DISAMBIGUATION_SUFFIX_RE =
+  /(?:[\s\-–—]+(?:#|no\.?|num(?:ber)?\.?|copy|dup(?:licate)?|pt\.?|part)\s*(\d{1,4})|[\s\-–—]+#\s*(\d{1,4})|(?<=[^\d\s])\s+[-–—]+\s*(\d{1,4})|\s*\(\s*(?:#|no\.?|copy|dup)?\s*(\d{1,4})\s*\)|\s*\[\s*(?:#|no\.?|copy|dup)?\s*(\d{1,4})\s*\]|[\s\-–—]+([a-z])|\s*\(([a-z])\)|\s*\[([a-z])\])\s*$/i;
+
+const LEADING_NOISE_RE = /^[\p{Extended_Pictographic}\uFE0F\u200D\s•¥£€$*^<>~\\/_.,\-:;!?|"'`’‘{}#+=]+/u;
+const TRAILING_NOISE_RE = /[\p{Extended_Pictographic}\uFE0F\u200D\s•¥£€$*^<>~\\/_.,\-:;!?|"'`’‘{}#+=]+$/u;
+
+const trimDanglingBrackets = (str: string): string => {
+  let s = str;
+  // If string ends with unmatched closing parenthesis or bracket, trim it
+  while (s.length > 0) {
+    const last = s[s.length - 1];
+    if (last === ')') {
+      const openCount = (s.match(/\(/g) || []).length;
+      const closeCount = (s.match(/\)/g) || []).length;
+      if (closeCount > openCount) {
+        s = s.slice(0, -1).trimEnd();
+        continue;
+      }
+    } else if (last === ']') {
+      const openCount = (s.match(/\[/g) || []).length;
+      const closeCount = (s.match(/\]/g) || []).length;
+      if (closeCount > openCount) {
+        s = s.slice(0, -1).trimEnd();
+        continue;
+      }
+    } else if (last === '(' || last === '[') {
+      s = s.slice(0, -1).trimEnd();
+      continue;
+    }
+    break;
+  }
+
+  // Also check leading unmatched opening brackets
+  while (s.length > 0) {
+    const first = s[0];
+    if (first === '(') {
+      const openCount = (s.match(/\(/g) || []).length;
+      const closeCount = (s.match(/\)/g) || []).length;
+      if (openCount > closeCount) {
+        s = s.slice(1).trimStart();
+        continue;
+      }
+    } else if (first === '[') {
+      const openCount = (s.match(/\[/g) || []).length;
+      const closeCount = (s.match(/\]/g) || []).length;
+      if (openCount > closeCount) {
+        s = s.slice(1).trimStart();
+        continue;
+      }
+    } else if (first === ')' || first === ']') {
+      s = s.slice(1).trimStart();
+      continue;
+    }
+    break;
+  }
+  return s;
+};
+
+// Strips duplicate disambiguation numbers, letters, and punctuation noise from a title while
+// preserving years (1921), coin weights (1 oz), and numbered envelope spots (Item #1).
+export const stripDisambiguation = (title: string): string => {
+  const t = title.trim();
+  if (!t || isNumberedPrize(t) || isHiddenPrize(t)) return t;
+
+  let clean = t;
+  let prev = '';
+  while (clean !== prev) {
+    prev = clean;
+    clean = clean.replace(LEADING_NOISE_RE, '').replace(TRAILING_NOISE_RE, '').trim();
+    clean = trimDanglingBrackets(clean);
+  }
+
+  const m = clean.match(DISAMBIGUATION_SUFFIX_RE);
+  if (m) {
+    const num = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5];
+    if (!num || !isYear(num)) {
+      clean = clean.slice(0, m.index).trim();
+    }
+  }
+
+  prev = '';
+  while (clean !== prev) {
+    prev = clean;
+    clean = clean.replace(LEADING_NOISE_RE, '').replace(TRAILING_NOISE_RE, '').trim();
+    clean = trimDanglingBrackets(clean);
+  }
+
+  return clean || t;
+};
+
+// Titles that name one prize and then add punctuation so Whatnot stores them as different spots.
+// "random (.01) Wheat cent poor.://" and "random (.01) Wheat cent poor\\{]]{{" are one prize.
+// Decimals and fractions stay ("1.51", "1/10", ".10"), and so does a slash between words ("rip/ship").
+export const prizeIdentity = (title: string) => {
+  if (isNumberedPrize(title)) {
+    return title.toLowerCase().trim().replace(/\s+/g, ' ');
+  }
+  const clean = stripDisambiguation(title);
+  return clean
+    .toLowerCase()
+    .replace(/(\d)\s*([./])\s*(\d)/g, '$1$2$3')
+    .replace(/[^\p{L}\p{N}./]+/gu, ' ')
+    .replace(/(?<!\d)\.(?!\d)/g, ' ')
+    .replace(/(?<![\p{L}\d])\/|\/(?![\p{L}\d])/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+// Same title in two conditions is two different prizes.
+export const prizeValueKey = (p: { title: string; detail: string }) => prizeKey(p.detail ? `${p.title} | ${p.detail}` : p.title);
+
+// The price cache key. Punctuation variants share one value; a normal title keeps prizeValueKey.
+export const prizePriceKey = (p: { title: string; detail: string }) => {
+  const title = prizeIdentity(p.title);
+  const detail = prizeKey(p.detail);
+  return detail ? `${title} | ${detail}` : title;
+};
 
 // The shared name of a hidden spot, without emoji or the trailing envelope number.
 export const prizeStem = (title: string) =>

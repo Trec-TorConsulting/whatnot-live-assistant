@@ -87,6 +87,16 @@ describe('findComps', () => {
     const one = summarizeComps(findComps(['1921 Morgan dollar'], [morgan], now, 8, 'flea'));
     expect(one?.count).toBe(1);
     expect(computeValue({ quantity: 1, melt: null, price: null, comps: one }).basis).not.toBe('whatnot');
+
+    // Listings with duplicate disambiguation suffixes match comps apples-to-apples
+    const disambiguatedComps = findComps(['1921 Morgan dollar - #1'], [morgan], now, 8, 'flea');
+    expect(disambiguatedComps).toHaveLength(1);
+    expect(disambiguatedComps[0]?.key).toBe('morgan');
+
+    const disambiguatedSold = sold('1921 Morgan dollar - #2', 42, { key: 'morgan2', showType: 'flea' });
+    const cleanQueryComps = findComps(['1921 Morgan dollar'], [disambiguatedSold], now, 8, 'flea');
+    expect(cleanQueryComps).toHaveLength(1);
+    expect(cleanQueryComps[0]?.key).toBe('morgan2');
   });
 
   it('rejects pull buckets and generic device classes as comps while matching specific devices and stripping MSRP', () => {

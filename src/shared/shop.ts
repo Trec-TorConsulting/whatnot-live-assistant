@@ -22,6 +22,7 @@ import { keyDateCallouts, keyDatePrice } from './keyDates';
 import { formatMoney, moneyCurrency } from './money';
 import { isMysteryPack, lookupMysteryPack, type MysteryPackInfo } from './mysteryPacks';
 import { prizeMelt } from './prizeValue';
+import { stripDisambiguation } from './breaks';
 import type { RefPrice } from './refPrice';
 import { findComps, summarizeComps, type SoldItem } from './soldHistory';
 import type { ShowType } from './showType';
@@ -467,6 +468,8 @@ export const shopCursor = (body: unknown): string | null => {
     return 1;
   };
 
+export const cleanListingTitle = (title: string): string => stripDisambiguation(title);
+
     export const scoreShop = ({
       listings,
       sold,
@@ -514,17 +517,23 @@ export const shopCursor = (body: unknown): string | null => {
         // Whatnot's Pre-bid button is an auction that has not started. $1 (or the shared low start
         // across at least half the shop's auctions at $5 or less) is the opener, not a price you can pay.
         if (item.mode === 'auction' && item.price <= openerPrice) continue;
+
         const parts = isPartsCondition(item.subtitle, item.title);
         const fullText = item.subtitle ? `${item.title} ${item.subtitle}` : item.title;
-        const compQueries = item.subtitle ? [fullText, item.title] : [item.title];
+        const cleanTitle = cleanListingTitle(item.title);
+        const cleanFull = item.subtitle ? `${cleanTitle} ${item.subtitle}` : cleanTitle;
+        const compQueries = [fullText, item.title, cleanFull, cleanTitle].filter((s, idx, arr) => arr.indexOf(s) === idx);
         const comps = summarizeComps(findComps(compQueries, sold, now, 8, showType));
         const median = comps && comps.count >= 2 ? comps.median : null;
         const pack = packOf ? packOf(item) : lookupMysteryPack(item.title, item.subtitle);
-        const melt = pack ? pack.floorMelt : meltOf(item);
+        const melt = pack ? pack.floorMelt : (meltOf(item) ?? meltOf({ ...item, title: cleanTitle }));
         const isBin = (item.mode ?? 'bin') === 'bin';
-        const watch = matchWatch(item.title, watchlist) ?? (item.subtitle ? matchWatch(fullText, watchlist) : null);
+        const watch =
+          matchWatch(item.title, watchlist) ??
+          matchWatch(cleanTitle, watchlist) ??
+          (item.subtitle ? matchWatch(fullText, watchlist) : null);
         const wish = isBin && wishlist?.length
-          ? (matchWishlist(item.title, wishlist) ?? (item.subtitle ? matchWishlist(fullText, wishlist) : null))
+          ? (matchWishlist(item.title, wishlist) ?? matchWishlist(cleanTitle, wishlist) ?? (item.subtitle ? matchWishlist(fullText, wishlist) : null))
           : null;
         const keys = keyDateCallouts({ text: fullText }).filter((c) => c.kind !== 'check');
 

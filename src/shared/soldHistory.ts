@@ -5,6 +5,7 @@ import { isGenericCaseLot, packCount } from './casePack';
 import { toUsd } from './currency';
 import { specsConflict } from './deviceSpecs';
 import { isGenericDeviceClass, isPullBucket, stripMsrp } from './electronics';
+import { stripDisambiguation } from './breaks';
 import { isTemplate } from './estate';
 import type { Sale } from './live';
 import { titleTokens } from './purchases';
@@ -206,6 +207,10 @@ export const findComps = (names: (string | null | undefined)[], list: SoldItem[]
   const wants = names
     .filter((n): n is string => Boolean(n))
     .map((n) => stripMsrp(n))
+    .flatMap((n) => {
+      const clean = stripDisambiguation(n);
+      return clean !== n ? [n, clean] : [n];
+    })
     .filter((n) => Boolean(n) && !isTemplate(n) && !isPullBucket(n) && !isGenericDeviceClass(n) && !isGenericCaseLot(n))
     .map((text) => ({ text, tokens: meaningful(text) }))
     .filter((w) => w.tokens.size >= 2);
@@ -221,7 +226,7 @@ export const findComps = (names: (string | null | undefined)[], list: SoldItem[]
         sameKind(showType, s.showType),
     )
     .map((s) => {
-      const cleanTitle = stripMsrp(s.title);
+      const cleanTitle = stripDisambiguation(stripMsrp(s.title));
       return { s, score: Math.max(...wants.map((w) => matchScore(w.text, w.tokens, cleanTitle))) };
     })
     .filter((x) => x.score >= 0.6)

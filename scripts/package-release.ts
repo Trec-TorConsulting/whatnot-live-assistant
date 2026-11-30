@@ -12,10 +12,8 @@ const pkg = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf-8'));
 const version = pkg.version;
 const distDir = resolve(rootDir, 'dist');
 
-if (!existsSync(distDir)) {
-  console.log('dist directory not found; building extension first...');
-  execSync('npm run build', { cwd: rootDir, stdio: 'inherit' });
-}
+console.log('Building extension distribution...');
+execSync('npm run build', { cwd: rootDir, stdio: 'inherit' });
 
 const zipName = `whatnot-assistant-v${version}.zip`;
 const zipPath = resolve(distDir, zipName);

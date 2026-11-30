@@ -58,6 +58,17 @@ A figure with no sale behind it is labeled as an estimate. The extension does no
 
 Set a ceiling for the current lot, a default, and show, day, week, and month budgets. The guard warns when a bid would pass a ceiling or the appraised market value, accounts for show shipping caps, non-bundling tiers, and pallet freight, and converts non-USD bids from Whatnot's own `(est. $…)` rate without contacting any exchange-rate service. It can hold that click until you click again. It never places a bid or buys anything.
 
+### Wheel odds and advantage play
+
+The wheel card analyzes live mystery wheel breaks, surprise sets, and envelope boards as finite pools (sampling without replacement):
+
+- **Paper EV vs. Net Realized EV**: Computes both raw expected value and realized liquidation value after 15% marketplace selling fees, outbound shipping, and illiquidity hold costs.
+- **Max Profitable Bid**: Compares against net realized EV factoring in buyer landed costs (show shipping rules, bundled shipping, and sales tax).
+- **Kelly Criterion & Variance**: Evaluates prize distribution skewness to calculate recommended bankroll fraction and prevent gambler's ruin on high-variance jackpot wheels.
+- **Game State Signals**: Flags high-signal bidding windows, including **Cold Streak Compression** (floors hit, concentrating ceilings), **End-Game Liquidation** (final 10–15% spots with live ceilings), and **Price Anchoring Traps** (buyers overbidding after big hits are gone).
+- **Hypergeometric Multi-Spin Odds**: Computes exact cumulative probability of hitting at least one top hit when buying multiple consecutive spots or bundles.
+- **Refill Detection**: Detects pool resets or spot additions to prevent inaccurate streak tracking.
+
 ### Shortcuts
 
 | Shortcut | Action |

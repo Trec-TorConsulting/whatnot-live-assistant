@@ -23,6 +23,62 @@ The spin SHALL be worth it when the expected value minus the price is at least z
 - **WHEN** every remaining prize has a price and the expected value is below the spin price
 - **THEN** the verdict is not worth it
 
+### Requirement: Net realized liquidation value and fee friction
+The system SHALL compute and display both Paper EV and Net Realized EV for wheel breaks. Paper EV SHALL be the unadjusted average remaining prize value. Net Realized EV SHALL deduct marketplace selling friction (default 15%), estimated outbound shipping, and capital illiquidity hold costs from each prize value. The max profitable bid SHALL compare against Net Realized EV after buyer landed costs (taxes and show shipping).
+
+#### Scenario: Paper EV positive but Net Realized EV negative
+- **WHEN** a wheel has a Paper EV of $40, net liquidation value after 15% platform fees and $4 outbound shipping is $30, and the current spin auction bid with buyer shipping is $33
+- **THEN** the system marks the spin as not profitable (negative Net EV) despite positive Paper EV
+
+### Requirement: Bankroll risk and Kelly Criterion guidance
+The wheel valuation SHALL evaluate prize variance against gambler's ruin using the Kelly Criterion. When high-variance top prizes create a low-probability, high-payoff distribution, the assistant SHALL display the recommended Kelly stake fraction and a risk-adjusted bankroll ceiling to prevent ruin.
+
+#### Scenario: High variance jackpot wheel
+- **WHEN** a 100-spot wheel has one $1,000 ceiling and 99 $1 floor items at $8 per spin
+- **THEN** the system warns of severe variance (99% loss rate per spin) and restricts the suggested max bid to the user's fractional Kelly limit
+
+### Requirement: Advantage play game state signals
+The wheel status card SHALL detect and badge three specific market inefficiency game states:
+1. **Cold Streak Compression**: When 30% or more of total spots have cleared with zero or few ceilings hit, concentrating top prizes in the remaining pool and raising EV by 20% or more.
+2. **End-Game Liquidation**: When 15% or fewer spots remain with at least one major ceiling live.
+3. **Price Anchoring Trap**: When buyers continue bidding at pre-hit levels after major ceilings have been hit, resulting in an overvalued auction.
+
+#### Scenario: Cold streak compression detected
+- **WHEN** 15 of 40 spots have spun, all hits were floor items, and remaining EV has increased by 35%
+- **THEN** the wheel card displays a "Cold Streak Compression" indicator with the concentrated ceiling odds
+
+#### Scenario: Price anchoring warning
+- **WHEN** both top prizes have been won early, reducing remaining EV to $15, but bids continue at $35
+- **THEN** the wheel card displays a "Negative EV Trap: Price Anchored" warning
+
+### Requirement: Clean wheel status card layout
+The wheel status card SHALL display a structured overview containing:
+- Spots remaining and ceiling count (e.g., `14/40 spots left (2 Ceilings)`)
+- Paper EV vs Net Realized EV (with fee breakdown note)
+- Max Profitable Bid (landed cost ceiling)
+- Hit Probability for top prizes
+- Kelly Recommended bankroll stake
+- Game State badge (e.g., Cold Streak, End-Game, or Price Anchored)
+- Actionable Signal (BET / SNIPE / SIT OUT)
+
+#### Scenario: Clean card presentation
+- **WHEN** the wheel card renders an active break
+- **THEN** all seven structural indicators are formatted cleanly in the card header without requiring manual calculations
+
+### Requirement: Cumulative multi-spin hypergeometric odds
+When evaluating multi-spin purchases or end-of-show runouts, the system SHALL calculate the cumulative probability of hitting at least one top prize using the hypergeometric distribution rather than multiplying single-spin odds.
+
+#### Scenario: Evaluating 5 spins on 20 remaining spots with 2 ceilings
+- **WHEN** a buyer considers buying 5 spins on a 20-spot pool containing 2 ceilings
+- **THEN** the system calculates exact hypergeometric odds (44.7% chance of at least 1 ceiling) rather than a linear 5 x (2/20) = 50% approximation
+
+### Requirement: Infinite and refill wheel detection
+The system SHALL monitor total spots and prize identities on active breaks. If a seller resets the wheel, increases total spots mid-game, or introduces new floor prizes without resetting the hit history, the assistant SHALL invalidate previous streak statistics and warn the user of an unverified or refilled pool.
+
+#### Scenario: Seller adds spots mid-show
+- **WHEN** an active break's total spots count increases from 25 to 50
+- **THEN** the system flags a "Refill / Infinite Wheel" warning and recalculates odds against the new pool baseline
+
 ### Requirement: Readable break name
 The wheel card SHALL show the break name and the spots left as separate wrapping lines.
 

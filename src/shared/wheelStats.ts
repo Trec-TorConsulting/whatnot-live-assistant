@@ -130,3 +130,120 @@ export const bigHitCheck = (prizes: StatPrize[], hits: StatHit[], isBig: (title:
 
 // Below this, a result is unlikely enough to be worth pointing out.
 export const UNUSUAL = 0.05;
+
+// Exact hypergeometric probability of hitting at least 1 ceiling prize across `spins` consecutive purchases.
+export const multiSpinCeilingOdds = (spotsLeft: number, ceilingsLeft: number, spins: number): number => {
+  if (spotsLeft <= 0 || ceilingsLeft <= 0 || spins <= 0) return 0;
+  const k = Math.min(spins, spotsLeft);
+  const nonCeilings = Math.max(0, spotsLeft - ceilingsLeft);
+  if (nonCeilings < k) return 1;
+  let probNoHit = 1;
+  for (let i = 0; i < k; i++) {
+    probNoHit *= (nonCeilings - i) / (spotsLeft - i);
+  }
+  return Math.max(0, Math.min(1, 1 - probNoHit));
+};
+
+export interface KellyStake {
+  fraction: number;
+  recommendedStake: number;
+  isHighVariance: boolean;
+  riskOfRuinWarning: boolean;
+}
+
+// Kelly Criterion fraction (half-Kelly for bankroll preservation)
+export const calculateKellyStake = (
+  prizes: StatPrize[],
+  spinPrice: number,
+  bankroll = 500,
+): KellyStake => {
+  const spots = prizes.reduce((s, p) => s + Math.max(0, p.left), 0);
+  if (spots <= 0 || spinPrice <= 0) {
+    return { fraction: 0, recommendedStake: 0, isHighVariance: false, riskOfRuinWarning: false };
+  }
+  const winners = prizes.filter((p) => p.value > spinPrice && p.left > 0);
+  const winSpots = winners.reduce((s, p) => s + p.left, 0);
+  const p = winSpots / spots;
+  if (p <= 0) {
+    return { fraction: 0, recommendedStake: 0, isHighVariance: false, riskOfRuinWarning: false };
+  }
+  const avgWinVal = winners.reduce((sum, w) => sum + w.value * w.left, 0) / winSpots;
+  const netGain = avgWinVal - spinPrice;
+  const b = netGain / spinPrice;
+  if (b <= 0) {
+    return { fraction: 0, recommendedStake: 0, isHighVariance: false, riskOfRuinWarning: false };
+  }
+  const fullKelly = (p * b - (1 - p)) / b;
+  if (fullKelly <= 0) {
+    return { fraction: 0, recommendedStake: 0, isHighVariance: p < 0.1, riskOfRuinWarning: false };
+  }
+  const fraction = Math.round(Math.min(0.25, Math.max(0, fullKelly / 2)) * 1000) / 1000;
+  const isHighVariance = p < 0.15 && avgWinVal >= spinPrice * 3;
+  const riskOfRuinWarning = isHighVariance && fraction * bankroll > spinPrice * 2;
+  return {
+    fraction,
+    recommendedStake: Math.round(fraction * bankroll * 100) / 100,
+    isHighVariance,
+    riskOfRuinWarning,
+  };
+};
+
+export type AdvantageGameState = 'cold_streak' | 'end_game' | 'price_anchored' | 'neutral';
+
+export interface GameStateSignal {
+  state: AdvantageGameState;
+  badgeText: string;
+  detail: string;
+}
+
+export const detectAdvantageGameState = (
+  prizes: StatPrize[],
+  initialSpots: number,
+  initialEV: number | null,
+  currentPrice: number | null,
+  isCeiling: (title: string, value: number) => boolean = (_, v) => v >= 100,
+): GameStateSignal => {
+  const spotsLeft = prizes.reduce((s, p) => s + Math.max(0, p.left), 0);
+  const totalValue = prizes.reduce((sum, p) => sum + Math.max(0, p.left) * p.value, 0);
+  const currentEV = spotsLeft > 0 ? totalValue / spotsLeft : 0;
+  const ceilingsLeft = prizes.filter((p) => p.left > 0 && isCeiling(p.title, p.value)).reduce((s, p) => s + p.left, 0);
+
+  if (initialSpots > 0 && spotsLeft <= Math.max(2, Math.floor(initialSpots * 0.15)) && ceilingsLeft >= 1) {
+    return {
+      state: 'end_game',
+      badgeText: '🎯 END-GAME LIQUIDATION',
+      detail: `${spotsLeft}/${initialSpots} spots remain with ${ceilingsLeft} ceiling still live`,
+    };
+  }
+
+  const spotsSpun = initialSpots > 0 ? initialSpots - spotsLeft : 0;
+  const spunFraction = initialSpots > 0 ? spotsSpun / initialSpots : 0;
+  if (
+    spunFraction >= 0.3 &&
+    ceilingsLeft >= 1 &&
+    initialEV !== null &&
+    initialEV > 0 &&
+    currentEV >= initialEV * 1.2
+  ) {
+    const evIncrease = Math.round(((currentEV - initialEV) / initialEV) * 100);
+    return {
+      state: 'cold_streak',
+      badgeText: '🔥 COLD STREAK COMPRESSION',
+      detail: `Floors cleared; ceilings concentrated (+${evIncrease}% EV boost)`,
+    };
+  }
+
+  if (currentPrice !== null && currentPrice > 0 && currentEV > 0 && currentPrice >= currentEV * 1.3 && ceilingsLeft === 0) {
+    return {
+      state: 'price_anchored',
+      badgeText: '⚠️ NEGATIVE EV TRAP',
+      detail: `Ceilings gone; market anchored high ($${currentPrice.toFixed(0)} bid vs $${currentEV.toFixed(0)} EV)`,
+    };
+  }
+
+  return {
+    state: 'neutral',
+    badgeText: 'NORMAL',
+    detail: 'Standard odds distribution',
+  };
+};

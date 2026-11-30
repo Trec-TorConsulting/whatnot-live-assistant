@@ -126,8 +126,20 @@ export const extractBullionWeight = (text: string): number | null => {
   return explicitBullionWeight(text) ?? quickRead(text).read?.oz ?? null;
 };
 
+const BASE_METAL_RE = /\b(?:copper|cobre|brass|bronze|clad|plated|gilt|layered|tone|tribute|replica|copy|novelty)\b/i;
+
+export const isBaseMetalText = (text: string): boolean => BASE_METAL_RE.test(text);
+
 export const metalsOf = (text: string): Set<string> => {
   const set = new Set<string>();
+  if (isBaseMetalText(text)) {
+    if (/\b(?:copper|cobre)\b/i.test(text)) set.add('copper');
+    if (/\bbrass\b/i.test(text)) set.add('brass');
+    if (/\bbronze\b/i.test(text)) set.add('bronze');
+    if (/\b(?:clad|plated|gilt)\b/i.test(text)) set.add('clad');
+    if (!set.size) set.add('base');
+    return set;
+  }
   const qrMetal = quickRead(text).read?.metal;
   if (qrMetal) set.add(qrMetal);
   if (/\bgold\b/i.test(text)) set.add('gold');
@@ -135,14 +147,18 @@ export const metalsOf = (text: string): Set<string> => {
   if (/\bplatinum\b/i.test(text)) set.add('platinum');
   if (/\bpalladium\b/i.test(text)) set.add('palladium');
   if (/\brhodium\b/i.test(text)) set.add('rhodium');
-  if (/\b(?:copper|cobre)\b/i.test(text)) set.add('copper');
-  if (/\bbrass\b/i.test(text)) set.add('brass');
-  if (/\bbronze\b/i.test(text)) set.add('bronze');
-  if (/\b(?:clad|plated|gilt)\b/i.test(text)) set.add('clad');
   return set;
 };
 
 export const metalsConflict = (aText: string, bText: string): boolean => {
+  const aBase = isBaseMetalText(aText);
+  const bBase = isBaseMetalText(bText);
+  // Strict base metal isolation:
+  // If one item is a base metal (copper/brass/bronze) and the other is not, they ALWAYS conflict.
+  // This prevents an unlabeled silver sale ("10 oz Scottsdale Stacker") from matching a copper item ("10 oz Scottsdale Stacker Copper Bar"),
+  // and prevents a copper sale from matching a silver item.
+  if (aBase !== bBase) return true;
+
   const a = metalsOf(aText);
   const b = metalsOf(bText);
   if (!a.size || !b.size) return false;

@@ -182,6 +182,24 @@ describe('findComps', () => {
     const valComps = findComps(['Valcambi 1g Silver'], mixedSales, now, 8, 'coins');
     expect(valComps.map((c) => c.price)).toEqual([9]);
   });
+
+  it('isolates copper and base metals: 10 oz copper bar never matches silver bar or morgan dollar comps', () => {
+    const bullionSales = [
+      sold('10 oz Scottsdale Stacker Bar', 320, { key: 'scottsdale-10oz-silver', showType: 'coins' }),
+      sold('10 oz Silver Bar Scottsdale', 325, { key: 'scottsdale-silver-10oz', showType: 'coins' }),
+      sold('1881-S Morgan Silver Dollar BU', 85, { key: 'morgan-bu', showType: 'coins' }),
+      sold('10 oz Scottsdale Stacker Copper Bar', 28, { key: 'scottsdale-10oz-copper', showType: 'coins' }),
+      sold('10 oz Copper Bar Scottsdale Mint', 25, { key: 'scottsdale-copper-2', showType: 'coins' }),
+    ];
+
+    // 10 oz copper bar must NOT match the $320+ silver sales, only the copper sales
+    const copperComps = findComps(['10 oz Copper Bar Scottsdale Stacker'], bullionSales, now, 8, 'coins');
+    expect(copperComps.map((c) => c.price)).toEqual([28, 25]);
+
+    // 10 oz Copper Morgan design bar must NOT match Morgan Silver Dollar ($85) or silver bars ($320)
+    const morganCopperComps = findComps(['10 oz Morgan Silver Dollar Design Copper Bar'], bullionSales, now, 8, 'coins');
+    expect(morganCopperComps).toEqual([]);
+  });
 });
 
 describe('summarizeComps', () => {

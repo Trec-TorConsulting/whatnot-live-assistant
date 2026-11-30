@@ -17,17 +17,17 @@
 - [x] Verify background service worker resume and recovery behavior in `src/background/jobRunner.ts`.
 
 ## 4. Canary Smoke Tests & Release Packaging
-- [ ] Create `scripts/canary-check.ts` to validate selector queries against live/canary Whatnot DOM fixtures.
-- [ ] Add `.github/workflows/canary.yml` for scheduled daily selector health monitoring.
-- [ ] Create `scripts/package-release.ts` to produce `dist/whatnot-assistant-v{version}.zip` with SHA-256 checksums.
-- [ ] Add `.github/workflows/release.yml` triggering on tag push (`v*`) to build and attach artifacts to GitHub Releases.
+- [x] Create `scripts/canary-check.ts` to validate selector queries against live/canary Whatnot DOM fixtures.
+- [x] Add `.github/workflows/canary.yml` for scheduled daily selector health monitoring.
+- [x] Create `scripts/package-release.ts` to produce `dist/whatnot-assistant-v{version}.zip` with SHA-256 checksums.
+- [x] Add `.github/workflows/release.yml` triggering on tag push (`v*`) to build and attach artifacts to GitHub Releases.
 
 ## 5. Verification & Ship Chain
-- [x] Bump package version in `package.json` to 0.23.1.
+- [x] Bump package version in `package.json` to 0.25.5.
 - [x] Run `npm run build` to verify typecheck and clean rebuild of `dist/` and `dist-userscript/`.
 - [x] Run `npm test` to verify all test suites pass with zero unhandled errors.
-- [ ] **Ship Chain:**
-  - Create branch `production-readiness-hardening`.
+- [x] **Ship Chain:**
+  - Create branch `feature/pro-advantage-play-and-strict-bin-deals`.
   - Commit changes (verifying no tokens, .env files, or Chrome profiles are included).
   - Push branch to remote.
   - Open a detailed pull request into `main`.

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { bigHitCheck, chanceWorthWithin, nextSpinTurnsWorth, spinPrices, type StatPrize } from './wheelStats';
+import {
+  bigHitCheck,
+  calculateKellyStake,
+  chanceWorthWithin,
+  detectAdvantageGameState,
+  multiSpinCeilingOdds,
+  nextSpinTurnsWorth,
+  spinPrices,
+  type StatPrize,
+} from './wheelStats';
 
 // Deterministic generator so the simulation is repeatable.
 const seeded = (seed: number) => () => {
@@ -67,5 +76,71 @@ describe('bigHitCheck', () => {
     const r = bigHitCheck(wheel(['Penny', 2, 0]), [{ title: '1.51 GRAMS GOLD', price: 99 }], (t) => /gold/i.test(t))!;
     expect(r).toMatchObject({ observed: 1, spins: 1 });
     expect(r.expected).toBeCloseTo(1 / 3);
+  });
+});
+
+describe('multiSpinCeilingOdds', () => {
+  it('calculates exact hypergeometric probability of hitting at least one ceiling', () => {
+    // 20 spots, 2 ceilings, 5 spins:
+    // P(no hit) = (18/20) * (17/19) * (16/18) * (15/17) * (14/16) = (15 * 14) / (20 * 19) = 210 / 380 = 21 / 38 = 0.5526
+    // P(at least 1) = 1 - 0.5526 = 0.4474 (44.7%)
+    const odds = multiSpinCeilingOdds(20, 2, 5);
+    expect(odds).toBeCloseTo(0.4474, 3);
+
+    // Buying all spots guarantees a hit
+    expect(multiSpinCeilingOdds(10, 1, 10)).toBe(1);
+
+    // 0 spins or 0 ceilings
+    expect(multiSpinCeilingOdds(10, 0, 5)).toBe(0);
+    expect(multiSpinCeilingOdds(10, 2, 0)).toBe(0);
+  });
+});
+
+describe('calculateKellyStake', () => {
+  it('calculates half-Kelly stake fraction for positive edge', () => {
+    // 10 spots: 1 x $100 ceiling, 9 x $0 floor. Price = $5.
+    // p = 0.1, win = $100, b = (100 - 5) / 5 = 19.
+    // full Kelly = (0.1 * 19 - 0.9) / 19 = (1.9 - 0.9) / 19 = 1 / 19 = ~0.0526 (5.3%).
+    // half Kelly = 0.0526 / 2 = ~0.026 (2.6%).
+    const p = wheel(['Gold', 1, 100], ['Floor', 9, 0]);
+    const stake = calculateKellyStake(p, 5, 1000);
+    expect(stake.fraction).toBeCloseTo(0.026, 2);
+    expect(stake.recommendedStake).toBeCloseTo(26, 0);
+    expect(stake.isHighVariance).toBe(true);
+  });
+
+  it('recommends zero stake for negative edge', () => {
+    // 10 spots: all $10, price = $15 (guaranteed loss)
+    const p = wheel(['Floor', 10, 10]);
+    const stake = calculateKellyStake(p, 15, 1000);
+    expect(stake.fraction).toBe(0);
+    expect(stake.recommendedStake).toBe(0);
+  });
+});
+
+describe('detectAdvantageGameState', () => {
+  it('detects cold streak compression when floors cleared and ceilings remain', () => {
+    // Started with 40 spots (initial EV = $30).
+    // Now 20 spots remain, 2 x $200 ceilings remain, all floors cleared (current EV = $45, +50%).
+    const p = wheel(['Ceiling', 2, 200], ['Floor', 18, 27.78]);
+    const state = detectAdvantageGameState(p, 40, 30, 25, (_, v) => v >= 150);
+    expect(state.state).toBe('cold_streak');
+    expect(state.badgeText).toContain('COLD STREAK COMPRESSION');
+  });
+
+  it('detects end-game liquidation in final 15% of spots with live ceiling', () => {
+    // Started with 40 spots. Now only 5 remain (12.5% <= 15%) with 1 ceiling.
+    const p = wheel(['Ceiling', 1, 300], ['Floor', 4, 10]);
+    const state = detectAdvantageGameState(p, 40, 30, 25, (_, v) => v >= 150);
+    expect(state.state).toBe('end_game');
+    expect(state.badgeText).toContain('END-GAME LIQUIDATION');
+  });
+
+  it('detects price anchoring trap when ceilings are gone but price remains high', () => {
+    // Ceilings hit early. Current EV is $12. Bids continue anchored at $30.
+    const p = wheel(['Floor 1', 10, 12], ['Floor 2', 10, 12]);
+    const state = detectAdvantageGameState(p, 30, 45, 30, (_, v) => v >= 100);
+    expect(state.state).toBe('price_anchored');
+    expect(state.badgeText).toContain('NEGATIVE EV TRAP');
   });
 });

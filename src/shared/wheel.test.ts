@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   emptyWheel,
   extractFloorsFromNotes,
+  formatCleanWheelCard,
   formatWheelSlots,
   hitSlot,
   isFloorSlot,
@@ -108,6 +109,25 @@ describe('wheelOdds', () => {
     expect(isFloorSlot('Wheat Penny', floors)).toBe(true);
     expect(isFloorSlot('1936 Buffalo Nickel', floors)).toBe(true);
     expect(isFloorSlot('Board pick hit', floors)).toBe(false);
+  });
+
+  it('computes net realized EV, max profitable bid, and formats clean wheel card', () => {
+    // 10 spots: 1 x $200 ceiling, 9 x $10 floor. Price = $20.
+    // Paper EV: (200 + 90) / 10 = $29.00.
+    // Net values: $200 net = 200 - 30 (15%) - 5 - 6 (3%) = $159.00.
+    //             $10 net = 10 - 1.50 - 5 - 0.30 = $3.20.
+    // Net Realized EV: (159 + 9 * 3.20) / 10 = (159 + 28.80) / 10 = $18.78.
+    const odds = wheelOdds(wheel('Gold $200\nFloor x9 $10', 20));
+    expect(odds.expectedValue).toBe(29);
+    expect(odds.netRealizedEV).toBeCloseTo(18.78, 2);
+    expect(odds.maxProfitableBid).toBeCloseTo(18.78, 2);
+
+    const card = formatCleanWheelCard(odds);
+    expect(card).toContain('WHEEL STATUS: 10/10 spots left (1 Ceiling)');
+    expect(card).toContain('• Paper EV:           $29');
+    expect(card).toContain('• Net Realized EV:    $18.78');
+    expect(card).toContain('• Max Profitable Bid: $18.78');
+    expect(card).toContain('• Hit Probability:    10.0%');
   });
 });
 

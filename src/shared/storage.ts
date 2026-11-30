@@ -82,6 +82,8 @@ export interface OverlayPrefs {
   pos: { left: number; top: number } | null;
   // Appraise each new auction as it starts, instead of only when you press Appraise.
   autoAppraise: boolean;
+  // User collapse state for individual overlay sections (e.g. lot, seller, shop, wheel, appraisal).
+  collapsedSections?: Record<string, boolean>;
 }
 
 export const DEFAULT_OVERLAY_PREFS: OverlayPrefs = { hidden: false, pos: null, autoAppraise: false };

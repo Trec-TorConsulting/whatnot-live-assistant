@@ -28,6 +28,24 @@ const init = async () => {
   await Promise.all([initLive(), initShare(), initBulk(), initBuys(), initAlerts(), initSettings(), initWheel()]);
   initDiagnose();
 
+  // Collapsible cards support in sidepanel
+  document.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement;
+    const h2 = target.closest('h2');
+    if (!h2) return;
+    const card = h2.closest('.card');
+    if (card && card.id) {
+      card.classList.toggle('collapsed');
+      localStorage.setItem(`wn2_sidepanel_card_${card.id}`, card.classList.contains('collapsed') ? '1' : '0');
+    }
+  });
+
+  for (const card of document.querySelectorAll<HTMLElement>('.card[id]')) {
+    if (localStorage.getItem(`wn2_sidepanel_card_${card.id}`) === '1') {
+      card.classList.add('collapsed');
+    }
+  }
+
   // Countdowns (lot timers, job waits, share waits, wheel freshness) tick once a second.
   setInterval(() => {
     renderBulk();

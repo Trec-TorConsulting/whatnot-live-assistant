@@ -130,6 +130,7 @@ interface State {
   tools: ToolsView | null;
   quickBids: QuickBidButton[];
   checksOpen: boolean;
+  collapsedSections: Record<string, boolean>;
 }
 
 const state: State = {
@@ -150,6 +151,7 @@ const state: State = {
   runner: null,
   casePack: null,
   tools: null,
+  collapsedSections: {},
 };
 let host: HTMLElement | null = null;
 let root: ShadowRoot | null = null;
@@ -195,6 +197,13 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
+const isSectionCollapsed = (section: string) => Boolean(state.collapsedSections[section]);
+
+const sectionToggleBtn = (section: string, title = 'section') => {
+  const isCol = isSectionCollapsed(section);
+  return `<button class="icon section-toggle" data-action="toggle-section" data-section="${esc(section)}" title="${isCol ? `Expand ${title}` : `Collapse ${title}`}">${isCol ? '▸' : '▾'}</button>`;
+};
+
 const STYLE = `
   :host { all: initial; }
   .panel { position: fixed; left: 12px; bottom: 12px; z-index: 2147483646; width: 340px; max-height: 70vh; overflow: auto; box-sizing: border-box;
@@ -210,6 +219,10 @@ const STYLE = `
   button.primary { background: #f5c518; color: #14161b; border-color: #f5c518; }
   .body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
   .row { padding: 6px 8px; border-radius: 6px; background: #181b22; border: 1px solid #2a2f3a; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  button.section-toggle { padding: 1px 5px; font-size: 11px; line-height: 1.2; border-radius: 4px; opacity: 0.85; cursor: pointer; }
+  button.section-toggle:hover { opacity: 1; border-color: #3a4150; }
+  .font-normal { font-weight: normal; }
   .lot-strip { box-sizing: border-box; height: 42px; padding: 4px 8px; border-radius: 6px; background: #181b22; border: 1px solid #2a2f3a;
     display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
   .lot-strip.near { border-color: #f59e0b; }
@@ -296,6 +309,15 @@ const ensure = () => {
     if (action === 'collapse') {
       state.collapsed = !state.collapsed;
       render();
+    } else if (action === 'toggle-section') {
+      const section = (e.target as HTMLElement).closest<HTMLElement>('[data-section]')?.dataset.section;
+      if (section) {
+        state.collapsedSections[section] = !state.collapsedSections[section];
+        savePrefs({
+          ...prefs,
+          collapsedSections: { ...prefs.collapsedSections, [section]: state.collapsedSections[section] },
+        });
+      }
     } else if (action === 'appraise') handlers.appraise?.();
     else if (action === 'table-scan') handlers.tableScan?.();
     else if (action === 'popout') void popOut();
@@ -520,6 +542,7 @@ const stockBadge = (qty: number | undefined, mode: 'bin' | 'auction' | undefined
 
 const shopRow = (s: ShopView | null) => {
   if (!s) return '';
+  const isCol = isSectionCollapsed('shop');
   const worth = s.hits.some((h) => h.kind === 'steal');
   const filterMode = s.filter ?? 'all';
   const nextMode = filterMode === 'all' ? 'bin' : filterMode === 'bin' ? 'wishlist' : 'all';
@@ -529,6 +552,12 @@ const shopRow = (s: ShopView | null) => {
     ? `<button class="icon" data-action="shop-filter" data-mode="${nextMode}" title="Filter shop: All, BIN only, or Wishlist">${filterLabel}</button>`
     : '';
   const rescanBtn = `<button class="icon" data-action="shop-rescan" title="Rescan the live shop">↻</button>`;
+  const toggleBtn = sectionToggleBtn('shop', 'Shop');
+
+  if (isCol) {
+    return `<div class="row${worth ? ' worth' : ''}" data-shop><div class="shop-head"><div class="wheel-name" data-action="toggle-section" data-section="shop" style="cursor: pointer; flex: 1;">Shop</div><div class="tool-row">${filterBtn}${rescanBtn}${toggleBtn}</div></div><div class="muted one-line">${esc(s.summary)}</div></div>`;
+  }
+
   const items = [
     ...s.hits.map((h) => {
       const cls = h.kind === 'steal' || h.appraisal?.isDeal ? 'good' : h.kind === 'deal' ? 'notice' : '';
@@ -548,7 +577,7 @@ const shopRow = (s: ShopView | null) => {
     }),
     ...(s.perPieceRows ?? []).map((row) => `<li class="muted">${esc(row)}</li>`),
   ].join('');
-  return `<div class="row${worth ? ' worth' : ''}" data-shop><div class="shop-head"><div class="wheel-name">Shop</div><div class="tool-row">${filterBtn}${rescanBtn}</div></div><div class="muted">${esc(s.summary)}</div>${items ? `<ul>${items}</ul>` : ''}</div>`;
+  return `<div class="row${worth ? ' worth' : ''}" data-shop><div class="shop-head"><div class="wheel-name" data-action="toggle-section" data-section="shop" style="cursor: pointer; flex: 1;">Shop</div><div class="tool-row">${filterBtn}${rescanBtn}${toggleBtn}</div></div><div class="muted">${esc(s.summary)}</div>${items ? `<ul>${items}</ul>` : ''}</div>`;
 };
 
 const render = () => {
@@ -559,51 +588,111 @@ const render = () => {
   const a = state.appraisal;
   const lot = state.collapsed
     ? ''
-    : `${lotStrip(g, state.notice)}
-        ${g?.allIn ? `<div class="muted one-line" title="The current bid plus shipping and your sales tax (Alerts tab)">${esc(g.allIn)}</div>` : ''}
-        ${g?.perOz ? `<div class="muted one-line" title="Current bid per troy ounce of metal, against today's spot price">${esc(g.perOz)}</div>` : ''}
-        ${g?.pusher ? `<div class="notice" title="From who led and won lots in this show; the feed shows leaders, not every bid">${esc(g.pusher)}</div>` : ''}
-        ${sellerRow(state.seller)}
-        ${estateRow(state.estate)}
-        ${electronicsRow(state.electronics)}
-        ${runnerRow(state.runner)}
-        ${casePackRow(state.casePack)}`;
+    : (() => {
+      const lotCol = isSectionCollapsed('lot');
+      const sellerCol = isSectionCollapsed('seller');
+      const hasIntel = Boolean(state.seller || state.estate || state.electronics || state.runner || state.casePack);
+
+      const lotSection = lotCol
+        ? `<div class="section-head" style="margin-bottom: 2px;">
+            <span class="muted font-normal" data-action="toggle-section" data-section="lot" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; flex: 1;">Current Lot</span>
+            ${sectionToggleBtn('lot', 'Current Lot')}
+          </div>
+          <div class="lot-strip ${g?.level ?? 'idle'} collapsed" style="height: 26px; padding: 2px 8px;" title="${esc(g?.lotTitle ?? 'Current lot')}">
+            <div class="one-line strip-bid">${g ? `Bid <strong>${esc(g.bid)}</strong>${g.ceiling ? ` <span class="muted">/ max ${esc(g.ceiling)}</span>` : ''}` : '<span class="muted">Bid —</span>'}</div>
+          </div>`
+        : `<div class="section-head" style="margin-bottom: 2px;">
+            <span class="muted font-normal" data-action="toggle-section" data-section="lot" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; flex: 1;">Current Lot</span>
+            ${sectionToggleBtn('lot', 'Current Lot')}
+          </div>
+          ${lotStrip(g, state.notice)}
+          ${g?.allIn ? `<div class="muted one-line" title="The current bid plus shipping and your sales tax (Alerts tab)">${esc(g.allIn)}</div>` : ''}
+          ${g?.perOz ? `<div class="muted one-line" title="Current bid per troy ounce of metal, against today's spot price">${esc(g.perOz)}</div>` : ''}
+          ${g?.pusher ? `<div class="notice" title="From who led and won lots in this show; the feed shows leaders, not every bid">${esc(g.pusher)}</div>` : ''}`;
+
+      const intelSection = hasIntel
+        ? (sellerCol
+          ? `<div class="intel-block" style="margin-top: 4px;">
+              <div class="section-head" style="margin-bottom: 2px;">
+                <span class="muted font-normal" data-action="toggle-section" data-section="seller" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; flex: 1;">Intel</span>
+                ${sectionToggleBtn('seller', 'Intel')}
+              </div>
+              <div class="row" style="padding: 4px 8px;"><span class="muted one-line">${esc(state.seller?.host ? `@${state.seller.host}` : 'Show details')} (collapsed)</span></div>
+            </div>`
+          : `<div class="intel-block" style="margin-top: 4px;">
+              <div class="section-head" style="margin-bottom: 2px;">
+                <span class="muted font-normal" data-action="toggle-section" data-section="seller" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; cursor: pointer; flex: 1;">Intel</span>
+                ${sectionToggleBtn('seller', 'Intel')}
+              </div>
+              ${sellerRow(state.seller)}
+              ${estateRow(state.estate)}
+              ${electronicsRow(state.electronics)}
+              ${runnerRow(state.runner)}
+              ${casePackRow(state.casePack)}
+            </div>`
+          )
+        : '';
+
+      return `${lotSection}${intelSection}`;
+    })();
   const body = state.collapsed
     ? ''
     : `<div class="body">
         ${shopRow(state.shop)}
         ${w
-      ? `<div class="row ${w.level === 'worth' ? 'worth' : w.level === 'not_worth' ? 'over' : ''}">
-                <div class="wheel-name">${esc(w.title)}</div>
-                <div class="wheel-spots">${esc(w.spots)}</div>
-                <div class="big">${esc(w.value)}</div>
-                <div class="wrap ${w.level === 'worth' ? 'good' : w.level === 'not_worth' ? 'bad' : 'muted'}">${esc(w.verdict)}</div>
-                ${factsHtml(w.facts)}
-                ${w.warnings.map((l) => `<div class="notice">${esc(l)}</div>`).join('')}
-              </div>`
+      ? (() => {
+        const isCol = isSectionCollapsed('wheel');
+        const toggleBtn = sectionToggleBtn('wheel', 'Wheel');
+        if (isCol) {
+          return `<div class="row ${w.level === 'worth' ? 'worth' : w.level === 'not_worth' ? 'over' : ''}" data-wheel>
+            <div class="section-head"><div class="wheel-name" data-action="toggle-section" data-section="wheel" style="cursor: pointer; flex: 1;">${esc(w.title)}</div>${toggleBtn}</div>
+            <div class="wrap ${w.level === 'worth' ? 'good' : w.level === 'not_worth' ? 'bad' : 'muted'}" style="margin-top: 2px;">${esc(w.verdict)} · ${esc(w.value)}</div>
+          </div>`;
+        }
+        return `<div class="row ${w.level === 'worth' ? 'worth' : w.level === 'not_worth' ? 'over' : ''}" data-wheel>
+          <div class="section-head"><div class="wheel-name" data-action="toggle-section" data-section="wheel" style="cursor: pointer; flex: 1;">${esc(w.title)}</div>${toggleBtn}</div>
+          <div class="wheel-spots">${esc(w.spots)}</div>
+          <div class="big">${esc(w.value)}</div>
+          <div class="wrap ${w.level === 'worth' ? 'good' : w.level === 'not_worth' ? 'bad' : 'muted'}">${esc(w.verdict)}</div>
+          ${factsHtml(w.facts)}
+          ${w.warnings.map((l) => `<div class="notice">${esc(l)}</div>`).join('')}
+        </div>`;
+      })()
       : ''
     }
         ${a
-      ? `<div class="row">
-                <div class="appraisal-head"><span class="big">${esc(a.title)}</span><button class="icon" data-action="close-appraisal" title="Close">×</button></div>
-                ${a.subtitle ? `<div class="muted">${esc(a.subtitle)}</div>` : ''}
-                ${a.highlight ? `<div class="max-bid">${esc(a.highlight)}</div>` : ''}
-                ${a.valueLine ? `<div class="muted value-line">${esc(a.valueLine)}</div>` : ''}
-                ${a.reasons.length ? `<ul class="reasons">${a.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
-                ${factsHtml(a.facts)}
-                ${a.cautions.length ? `<ul class="cautions">${a.cautions.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
-                ${a.owned ? `<div class="notice">${esc(a.owned)}</div>` : ''}
-                ${a.similar.length ? `<div class="notice">You already bought:</div><ul>${a.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
-                ${a.checks?.length && state.checksOpen
-        ? `<div class="muted footer">Before you trust it:</div><ul class="checks">${a.checks.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
-        : ''
-      }
-                ${a.footer ? `<div class="muted footer">${esc(a.footer)}</div>` : ''}
-                ${a.checks?.length
-        ? `<div class="card-actions"><button data-action="checks" title="What to check before trusting this kind of item">${state.checksOpen ? 'Hide checks' : 'Checks'}</button></div>`
-        : ''
-      }
-              </div>`
+      ? (() => {
+        const isCol = isSectionCollapsed('appraisal');
+        const toggleBtn = sectionToggleBtn('appraisal', 'Appraisal');
+        const closeBtn = `<button class="icon" data-action="close-appraisal" title="Close">×</button>`;
+        if (isCol) {
+          return `<div class="row" data-appraisal>
+            <div class="appraisal-head"><span class="big" data-action="toggle-section" data-section="appraisal" style="cursor: pointer; flex: 1;">${esc(a.title)}</span><div class="tool-row">${toggleBtn}${closeBtn}</div></div>
+            ${a.highlight ? `<div class="max-bid" style="font-size: 13px; margin-top: 2px;">${esc(a.highlight)}</div>` : ''}
+            ${a.subtitle ? `<div class="muted one-line" style="font-size: 11px;">${esc(a.subtitle)}</div>` : ''}
+          </div>`;
+        }
+        return `<div class="row" data-appraisal>
+          <div class="appraisal-head"><span class="big" data-action="toggle-section" data-section="appraisal" style="cursor: pointer; flex: 1;">${esc(a.title)}</span><div class="tool-row">${toggleBtn}${closeBtn}</div></div>
+          ${a.subtitle ? `<div class="muted">${esc(a.subtitle)}</div>` : ''}
+          ${a.highlight ? `<div class="max-bid">${esc(a.highlight)}</div>` : ''}
+          ${a.valueLine ? `<div class="muted value-line">${esc(a.valueLine)}</div>` : ''}
+          ${a.reasons.length ? `<ul class="reasons">${a.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
+          ${factsHtml(a.facts)}
+          ${a.cautions.length ? `<ul class="cautions">${a.cautions.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+          ${a.owned ? `<div class="notice">${esc(a.owned)}</div>` : ''}
+          ${a.similar.length ? `<div class="notice">You already bought:</div><ul>${a.similar.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
+          ${a.checks?.length && state.checksOpen
+            ? `<div class="muted footer">Before you trust it:</div><ul class="checks">${a.checks.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
+            : ''
+          }
+          ${a.footer ? `<div class="muted footer">${esc(a.footer)}</div>` : ''}
+          ${a.checks?.length
+            ? `<div class="card-actions"><button data-action="checks" title="What to check before trusting this kind of item">${state.checksOpen ? 'Hide checks' : 'Checks'}</button></div>`
+            : ''
+          }
+        </div>`;
+      })()
       : ''
     }
         ${state.share ? `<div class="row muted">${esc(state.share)}</div>` : ''}
@@ -651,7 +740,8 @@ const render = () => {
   // Hidden still shows a bid-guard notice, so a held bid click is never silent.
   host!.style.display = prefs.hidden && !popped && !state.notice ? 'none' : '';
   if (!drag) place(prefs.pos);
-  fitHeight(`${state.collapsed}|${Boolean(w)}|${Boolean(a)}|${state.shop?.summary ?? ''}|${state.shop?.hits.length ?? 0}`);
+  const colKey = Object.entries(state.collapsedSections).filter(([, v]) => v).map(([k]) => k).sort().join(',');
+  fitHeight(`${state.collapsed}|${colKey}|${Boolean(w)}|${Boolean(a)}|${state.shop?.summary ?? ''}|${state.shop?.hits.length ?? 0}`);
 };
 
 // Grows at once, but only shrinks after the content has stayed shorter for a while, so a row that
@@ -711,6 +801,7 @@ export const overlay = {
   },
   setPrefs(next: Partial<OverlayPrefs> | undefined) {
     prefs = { ...DEFAULT_OVERLAY_PREFS, ...next };
+    state.collapsedSections = { ...(prefs.collapsedSections ?? {}) };
     if (host) render();
   },
   setGuard(view: GuardView | null) {
@@ -728,9 +819,17 @@ export const overlay = {
   setAppraisal(view: AppraisalView | null, reveal = true) {
     if (!view || view.status === 'pending') state.checksOpen = false;
     state.appraisal = view;
-    if (view && reveal) state.collapsed = false;
-    if (view && reveal && prefs.hidden) savePrefs({ ...prefs, hidden: false });
-    else if (host) render();
+    if (view && reveal) {
+      state.collapsed = false;
+      state.collapsedSections.appraisal = false;
+    }
+    if (view && reveal && prefs.hidden) {
+      const next: OverlayPrefs = { ...prefs, hidden: false };
+      if (prefs.collapsedSections) {
+        next.collapsedSections = { ...prefs.collapsedSections, appraisal: false };
+      }
+      savePrefs(next);
+    } else if (host) render();
   },
   autoAppraise() {
     return prefs.autoAppraise;

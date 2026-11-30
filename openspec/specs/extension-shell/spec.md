@@ -43,10 +43,15 @@ On https://*.whatnot.com/*, the extension SHALL install a main-world page hook a
 
 ### Requirement: On-page assistant
 The on-page assistant SHALL mount only while the top page path is a live show, and SHALL unmount and stop local share after the path leaves that show. It SHALL be hidden when overlay prefs say so, except while a notice is showing. A user-requested appraisal SHALL reveal it. An automatic appraisal SHALL leave it hidden.
+Individual content sections in the on-page assistant (such as Current Lot, Intel, Shop, Wheel, and Appraisal) SHALL support independent collapsing and expanding by the user, and section collapse preferences SHALL be persisted.
 
 #### Scenario: Leave the show
 - **WHEN** the page navigates off the live path
 - **THEN** the on-page assistant is removed within about one second
+
+#### Scenario: Collapse individual section
+- **WHEN** the user clicks the collapse button for a section (e.g. Shop or Wheel)
+- **THEN** that section collapses to a compact summary and its collapsed preference is saved
 
 ### Requirement: Local credentials
 Gemini, OpenAI, Anthropic, OpenRouter, PCGS, PSA, Discogs, and Ollama settings, plus the Whatnot username, SHALL be stored in chrome.storage.local under the wn2_ prefix. The extension SHALL NOT write those values to chrome.storage.sync.

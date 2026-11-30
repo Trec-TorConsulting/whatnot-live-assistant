@@ -529,4 +529,111 @@ describe('overlay', () => {
     overlay.setWheel(view('$30'));
     expect(shadow().querySelector('[data-action="appraise"]')).toBeNull();
   });
+
+  it('allows collapsing and expanding individual sections (shop, wheel, appraisal, lot, seller) and persists preferences', () => {
+    const saved: unknown[] = [];
+    overlay.mount({ savePrefs: (p) => saved.push(p) });
+    overlay.setWheel({
+      ...view('$30'),
+      title: 'Gold Rush Wheel',
+      spots: '3 spots left',
+      value: 'Worth $35 a spin',
+      verdict: 'Worth it',
+      level: 'worth',
+      facts: [{ label: 'Top Prize', value: '1 oz gold', detail: null }],
+      warnings: ['Watch out for spot compression'],
+    });
+
+    // 1. Wheel collapsing
+    const wheelToggle = shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="wheel"]')!;
+    expect(wheelToggle.textContent).toBe('▾');
+    expect(shadow().textContent).toContain('Top Prize');
+    wheelToggle.click();
+    expect(shadow().textContent).not.toContain('Top Prize');
+    expect(shadow().textContent).toContain('Gold Rush Wheel');
+    expect(shadow().textContent).toContain('Worth it · Worth $35 a spin');
+    expect(saved.at(-1)).toEqual({
+      hidden: false,
+      pos: null,
+      autoAppraise: false,
+      collapsedSections: { wheel: true },
+    });
+
+    // Re-expand wheel
+    const wheelExpand = shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="wheel"]')!;
+    expect(wheelExpand.textContent).toBe('▸');
+    wheelExpand.click();
+    expect(shadow().textContent).toContain('Top Prize');
+
+    // 2. Shop collapsing
+    overlay.setWheel(null);
+    overlay.setShop({
+      summary: 'Found 2 steals in BIN',
+      hits: [{ kind: 'steal', label: 'Steal', text: '1 oz silver round for $20' }],
+    });
+    expect(shadow().textContent).toContain('1 oz silver round for $20');
+    const shopToggle = shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="shop"]')!;
+    expect(shopToggle.textContent).toBe('▾');
+    shopToggle.click();
+    expect(shadow().textContent).not.toContain('1 oz silver round for $20');
+    expect(shadow().textContent).toContain('Found 2 steals in BIN');
+    expect(shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="shop"]')!.textContent).toBe('▸');
+
+    // 3. Appraisal collapsing & smart uncollapse on new appraisal
+    overlay.setAppraisal({
+      ...messageView('done', '1881-S Morgan Dollar MS65'),
+      highlight: 'Max bid $180',
+      reasons: ['PQ luster', 'Strong strike'],
+      facts: [{ label: 'PCGS Price', value: '$220', detail: null }],
+      cautions: ['Verify holder authenticity'],
+    });
+    expect(shadow().textContent).toContain('PQ luster');
+    expect(shadow().textContent).toContain('PCGS Price');
+    const appraisalToggle = shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="appraisal"]')!;
+    appraisalToggle.click();
+    expect(shadow().textContent).not.toContain('PQ luster');
+    expect(shadow().textContent).not.toContain('PCGS Price');
+    expect(shadow().textContent).toContain('Max bid $180');
+
+    // New appraisal reveals and auto-expands
+    overlay.setAppraisal({
+      ...messageView('done', '1909-S VDB Lincoln Cent'),
+      highlight: 'Max bid $950',
+      reasons: ['Key date rarity'],
+      facts: [],
+      cautions: [],
+    }, true);
+    expect(shadow().textContent).toContain('Key date rarity');
+
+    // 4. Lot and seller collapsing
+    overlay.setGuard({
+      lotTitle: 'Peace Dollar 1922',
+      bid: '$28',
+      ceiling: '$35',
+      level: 'ok',
+      reasons: [],
+      allIn: 'All-in: $34.50',
+      perOz: '$36.20/oz',
+      pusher: 'Pusher warning',
+    });
+    overlay.setSeller({
+      host: 'silver_king',
+      note: 'Fast shipper',
+      blocked: false,
+      history: '3 purchased previously',
+      thisShow: 1,
+    });
+    expect(shadow().textContent).toContain('All-in: $34.50');
+    expect(shadow().textContent).toContain('Fast shipper');
+
+    // Collapse lot
+    shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="lot"]')!.click();
+    expect(shadow().textContent).not.toContain('All-in: $34.50');
+    expect(shadow().textContent).toContain('Bid $28');
+
+    // Collapse seller intel
+    shadow().querySelector<HTMLElement>('button[data-action="toggle-section"][data-section="seller"]')!.click();
+    expect(shadow().textContent).not.toContain('Fast shipper');
+    expect(shadow().textContent).toContain('@silver_king (collapsed)');
+  });
 });

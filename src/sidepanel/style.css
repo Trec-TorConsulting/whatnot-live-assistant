@@ -50,6 +50,28 @@ h2 {
   margin-bottom: 12px;
 }
 
+.card[id] > h2,
+.card[id] > .row > h2 {
+  cursor: pointer;
+  user-select: none;
+}
+
+.card[id] > h2::after,
+.card[id] > .row > h2::after {
+  content: ' ▾';
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.card[id].collapsed > h2::after,
+.card[id].collapsed > .row > h2::after {
+  content: ' ▸';
+}
+
+.card[id].collapsed > *:not(h2):not(.row:first-child) {
+  display: none !important;
+}
+
 .danger-zone {
   border-color: rgba(239, 68, 68, 0.45);
 }

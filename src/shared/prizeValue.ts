@@ -48,7 +48,8 @@ const KARAT: [RegExp, number][] = [
 const NUGGET_PURITY = 0.8;
 // A box or pack with a chance at metal is not that metal: "1OZ GOLD CHASE RIP/SHIP" is a sealed box.
 // Clad and gilt are base metal with a color, not the metal named beside them.
-const NOT_BULLION_RE = /\bchase\b|\brip\b|rip\s*\/\s*ship|\bbox\b|\bpacks?\b|\bbreak\b|\bmystery\b|\brandom\b|\bchance\b|\bspot\b|\bclad\b|\bgilt\b/i;
+const NOT_BULLION_RE =
+  /\bchase\b|\brip\b|rip\s*\/\s*ship|\bbox\b|\bpacks?\b|\bbreak\b|\bmystery\b|\brandom\b|\bchance\b|\bspot\b|\bclad\b|\bgilt\b|\bcopper\b|\bcobre\b|\bbrass\b|\bbronze\b|\bplated\b|\blayered\b|\btribute\b|\breplica\b|\bcopy\b|\bnovelty\b/i;
 const WEIGHT_RE = /(?<![\d/.])(\d+\/\d+|\d*\.?\d+)(?:st|nd|rd|th)?\s*(grams?|gr?|oz|ozt|troy\s*oz|kilos?|kg)\b/i;
 const METAL_RE = /\b(gold|silver|platinum|palladium)\b/i;
 

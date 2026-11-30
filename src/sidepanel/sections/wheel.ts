@@ -163,12 +163,19 @@ const bidAdvice = (b: BreakSnapshot, o: WheelOdds, prizes: StatPrize[], price: n
   const sold = spinPrices(hits);
   const target = price ?? sold?.median ?? null;
   if (o.expectedValue !== null && o.expectedValue > 0) {
+    const netPart = o.maxProfitableBid !== null && o.maxProfitableBid !== undefined ? ` · Net max bid ${formatMoney(o.maxProfitableBid)}` : '';
     lines.push(
       div(
         'small',
-        `Max bid ${formatMoney(Math.floor(o.expectedValue))}: what a spin is worth${o.expectedIsFloor ? ' at least' : ''} at the low end of every value. Above that you lose on average.`,
+        `Max bid ${formatMoney(Math.floor(o.expectedValue))}${netPart}: what a spin is worth${o.expectedIsFloor ? ' at least' : ''} at the low end of every value. Above that you lose on average.`,
       ),
     );
+  }
+  if (o.gameState && o.gameState.state !== 'neutral') {
+    lines.push(div(o.gameState.state === 'price_anchored' ? 'bad-text small' : 'good small', `${o.gameState.badgeText}: ${o.gameState.detail}`));
+  }
+  if (o.kelly && o.kelly.fraction > 0) {
+    lines.push(div('small', `Kelly stake: ${(o.kelly.fraction * 100).toFixed(1)}% bankroll (${formatMoney(o.kelly.recommendedStake)})`));
   }
   if (sold) {
     lines.push(

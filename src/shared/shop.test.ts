@@ -225,6 +225,27 @@ describe('scoreShop', () => {
     expect(score([list(title, 5)], { meltOf: (item) => shopMelt(item, spot) })).toEqual([]);
   });
 
+  it('does not price 10 oz copper bars or morgan design copper bars off silver melt or silver comps', () => {
+    const spot = { gold: 3000, silver: 32 };
+    const copperBar = list('10 oz Copper Bar Scottsdale Stacker', 25);
+    const morganCopper = list('10 oz Morgan Silver Dollar Design Copper Bar', 28);
+    expect(shopMelt(copperBar, spot)).toBeNull();
+    expect(shopMelt(morganCopper, spot)).toBeNull();
+
+    const silverSales = [
+      sold('10 oz Scottsdale Stacker Bar', 320),
+      sold('10 oz Silver Bar Scottsdale', 325),
+      sold('1881 Morgan Silver Dollar', 80),
+    ];
+    const hits = score([copperBar, morganCopper], {
+      sold: silverSales,
+      showType: 'coins',
+      meltOf: (item) => shopMelt(item, spot),
+    });
+    // Neither copper bar should match the $320 silver comps or $320 silver melt
+    expect(hits).toEqual([]);
+  });
+
   it('prices a 10 oz Armenia Noahs Ark off silver melt and never splices a title weight with a Gold subtitle', () => {
     const spot = { gold: 4127.6, silver: 51.2 };
     const noahsArk: ShopListing = {
@@ -812,6 +833,24 @@ describe('scoreShop', () => {
     expect(ensureMustPrice(steal)).toBe(steal);
   });
 
+  it('rejects shop comp deals where gross comp looks good but net realized flip is negative', () => {
+    // Comp median is $70. Net median is 70 - 10.50 (15%) - 5 - 2.10 (3%) = $52.40.
+    // Seller asking $60. Gross margin looks like a discount ($60 <= 70 * 90%), but net realized is a loss!
+    const item = list('Custom Silver Art Round', 60);
+    const comps = [
+      sold('Custom Silver Art Round', 68),
+      sold('Custom Silver Art Round', 72),
+    ];
+    const hits = score([item], {
+      sold: comps,
+      showType: 'coins',
+      meltOf: () => null,
+      maxBidPercent: 90,
+    });
+    // Must NOT be badged as a deal or steal because $60 >= $52.40 net liquidation value
+    expect(hits.filter((h) => h.kind === 'deal' || h.kind === 'steal')).toEqual([]);
+  });
+
   it('computes monitor shop badges for steals and deals', () => {
     expect(
       monitorShopBadge({
@@ -910,6 +949,24 @@ describe('shop query text', () => {
     const fair = evaluateListingSpread('item-3', 50, 52, 'melt');
     expect(fair.isDeal).toBe(false);
     expect(fair.isOverpriced).toBe(false);
+
+    // Paper profit vs Realized Net Cash:
+    // Asking $80, market comp $95: Paper delta is +$15 (+19% paper spread).
+    // But Net Realized: 95 - 15% (14.25) - $5 ship - 3% (2.85) = $72.90.
+    // Buying at $80 yields a net loss of -$7.10 (-9% net margin)!
+    const paperTrap = evaluateListingSpread('item-trap', 80, 95, 'ebay');
+    expect(paperTrap.delta).toBe(15);
+    expect(paperTrap.netRealizedValue).toBe(72.9);
+    expect(paperTrap.netDelta).toBe(-7.1);
+    expect(paperTrap.isDeal).toBe(false);
+
+    // Genuine net profit: asking $40, comp $80:
+    // Net Realized: 80 - 15% (12) - $5 - 3% (2.40) = $60.60.
+    // Net delta is +$20.60 (+51% net margin) -> Genuine Deal!
+    const realDeal = evaluateListingSpread('item-real', 40, 80, 'ebay');
+    expect(realDeal.isDeal).toBe(true);
+    expect(realDeal.netRealizedValue).toBe(60.6);
+    expect(realDeal.netDelta).toBe(20.6);
   });
 
   it('does not badge 1 oz silver Coca Cola polar bear or Valcambi 1g silver as steals against mismatched comps', () => {

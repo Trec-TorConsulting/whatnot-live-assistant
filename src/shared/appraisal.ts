@@ -127,7 +127,8 @@ export interface BullionPiece {
 
 const GRAMS_PER_OZ = 31.1035;
 const GRAINS_PER_OZ = 480;
-const PLATED_OR_NOVELTY_RE = /\b(?:plated|filled|gf|rgp|gp|vermeil|gilt|gilded|layered|clad|tone)\b/i;
+const PLATED_OR_NOVELTY_RE = /\b(?:plated|filled|gf|rgp|gp|vermeil|gilt|gilded|layered|clad|tone|copper|cobre|brass|bronze|tribute|replica|copy|novelty)\b/i;
+export const BASE_OR_NOVELTY_RE = /\b(?:copper|cobre|brass|bronze|clad|plated|gilt|layered|tone|tribute|replica|copy|novelty)\b/i;
 
 const parseAmountUnitToOz = (
   amountStr: string | undefined,
@@ -295,6 +296,7 @@ export const quickRead = (pageText: string): QuickResult => {
 
   // Listing titles carry a year or a weight; chat chatter usually doesn't.
   for (const line of lines.filter((l) => /\b(1[789]\d\d|20\d\d)\b|(?:\b|\d)(?:ozt?|ounces?|grams?|g|kilos?|kg|grains?|gr)\b/i.test(l))) {
+    if (BASE_OR_NOVELTY_RE.test(line)) continue;
     const isSet = SET_OR_LOT_RE.test(line);
     const pieces = parseBullionPieces(line);
     const bullion = pieces.length > 0

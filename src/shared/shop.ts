@@ -41,14 +41,41 @@ export interface ShopListing {
 export type ShopHitKind = 'steal' | 'deal' | 'must';
 export type ShopFilterMode = 'all' | 'bin' | 'wishlist';
 
+export const DEFAULT_LIQUIDATION_FEE_PERCENT = 15;
+export const DEFAULT_OUTBOUND_SHIPPING = 5.0;
+export const DEFAULT_HOLD_COST_PERCENT = 3;
+
+export interface LiquidationFriction {
+  feePercent?: number;
+  outboundShipping?: number;
+  holdCostPercent?: number;
+}
+
+export const netLiquidationValue = (
+  resale: number,
+  friction: LiquidationFriction = {},
+): number => {
+  if (resale <= 0) return 0;
+  const feePct = friction.feePercent ?? DEFAULT_LIQUIDATION_FEE_PERCENT;
+  const ship = friction.outboundShipping ?? DEFAULT_OUTBOUND_SHIPPING;
+  const holdPct = friction.holdCostPercent ?? DEFAULT_HOLD_COST_PERCENT;
+  const fees = (resale * feePct) / 100;
+  const hold = (resale * holdPct) / 100;
+  return Math.max(0, Math.round((resale - fees - ship - hold) * 100) / 100);
+};
+
 export interface ListingAppraisal {
   listingId: string;
   marketValue: number;
+  netRealizedValue?: number;
   valueSource: 'melt' | 'pcgs' | 'greysheet' | 'fmv' | 'ebay' | 'ai';
   delta: number;
+  netDelta?: number;
   marginPercent: number;
+  netMarginPercent?: number;
   isDeal: boolean;
   isOverpriced: boolean;
+  frictionNote?: string;
 }
 
 export const evaluateListingSpread = (
@@ -56,19 +83,40 @@ export const evaluateListingSpread = (
   askingPrice: number,
   marketValue: number,
   valueSource: ListingAppraisal['valueSource'] = 'ai',
+  opts?: {
+    friction?: LiquidationFriction;
+    landedPrice?: number;
+  },
 ): ListingAppraisal => {
+  const cost = opts?.landedPrice ?? askingPrice;
   const delta = Math.round((marketValue - askingPrice) * 100) / 100;
   const marginPercent = askingPrice > 0 ? Math.round((delta / askingPrice) * 100) : 0;
-  const isDeal = delta > 0 && marginPercent >= 15;
+
+  // Bullion melt is inherently a physical liquidation floor (spot value).
+  // Other comps (eBay, FMV, AI, Guide) undergo marketplace selling friction (15% fee, $5 ship, 3% hold).
+  const isMelt = valueSource === 'melt';
+  const netRealized = isMelt ? marketValue : netLiquidationValue(marketValue, opts?.friction);
+  const netDelta = Math.round((netRealized - cost) * 100) / 100;
+  const netMarginPercent = cost > 0 ? Math.round((netDelta / cost) * 100) : 0;
+
+  // Strict deal criteria:
+  // Bullion under melt requires > 15% discount to spot.
+  // Market comps require positive net cash profit after friction with at least +15% net margin.
+  const isDeal = isMelt ? delta > 0 && marginPercent >= 15 : netDelta > 0 && netMarginPercent >= 15;
   const isOverpriced = delta < 0 && Math.abs(marginPercent) >= 15;
+
   return {
     listingId,
     marketValue,
+    netRealizedValue: netRealized,
     valueSource,
     delta,
+    netDelta,
     marginPercent,
+    netMarginPercent,
     isDeal,
     isOverpriced,
+    frictionNote: isMelt ? 'Spot melt floor' : `Net ${formatMoney(netRealized)} after 15% fee, $5 ship, 3% hold`,
   };
 };
 
@@ -76,6 +124,11 @@ export const formatListingSpread = (appraisal: ListingAppraisal): string => {
   const sign = appraisal.delta >= 0 ? '+' : '';
   const pctSign = appraisal.marginPercent >= 0 ? '+' : '';
   const tag = appraisal.isDeal ? ' Deal' : appraisal.isOverpriced ? ' Overpriced' : '';
+  if (appraisal.netRealizedValue !== undefined && appraisal.netDelta !== undefined && appraisal.netMarginPercent !== undefined) {
+    const netSign = appraisal.netDelta >= 0 ? '+' : '';
+    const netPctSign = appraisal.netMarginPercent >= 0 ? '+' : '';
+    return `Val: ${formatMoney(appraisal.marketValue)} (Net: ${formatMoney(appraisal.netRealizedValue)}) · ${sign}${formatMoney(appraisal.delta)} (${pctSign}${appraisal.marginPercent}%${tag}) · Net: ${netSign}${formatMoney(appraisal.netDelta)} (${netPctSign}${appraisal.netMarginPercent}%)`;
+  }
   return `Val: ${formatMoney(appraisal.marketValue)} · ${sign}${formatMoney(appraisal.delta)} (${pctSign}${appraisal.marginPercent}%${tag})`;
 };
 
@@ -487,9 +540,10 @@ export const shopCursor = (body: unknown): string | null => {
         const landedPrice = allIn ? allIn.total : effectivePrice;
 
         const underMelt = !parts && melt !== null && landedPrice < melt;
-        const stealComps = !parts && median !== null && landedPrice <= median * STEAL_RATIO;
+        const netMedian = median !== null ? netLiquidationValue(median) : null;
+        const stealComps = !parts && median !== null && landedPrice <= median * STEAL_RATIO && (netMedian === null || landedPrice < netMedian);
         const max = median !== null ? (median * maxBidPercent) / 100 : null;
-        const dealComps = !parts && max !== null && landedPrice <= max && !stealComps;
+        const dealComps = !parts && max !== null && landedPrice <= max && !stealComps && (netMedian === null || landedPrice < netMedian);
         const watchDeal = !parts && watch?.max != null && landedPrice <= watch.max;
         const wishDeal = !parts && wish?.max != null && landedPrice <= wish.max;
         const pricedFair = median !== null && landedPrice > median;
@@ -1135,7 +1189,7 @@ export const shopCursor = (body: unknown): string | null => {
     // Blind boxes, mystery packs, and chase packs advertise the max hit, not guaranteed metal.
     if (isMysteryPack(listing.title, listing.subtitle)) return null;
     const fullText = listing.subtitle ? `${listing.title} ${listing.subtitle}` : listing.title;
-    if (/\b(?:plated|filled|gf|rgp|gp|vermeil|gilt|gilded|layered|clad|tone)\b/i.test(fullText)) return null;
+    if (/\b(?:plated|filled|gf|rgp|gp|vermeil|gilt|gilded|layered|clad|tone|copper|cobre|brass|bronze|tribute|replica|copy|novelty)\b/i.test(fullText)) return null;
     const titleHasWeight = /(?<![\d/.])(?:\d+\/\d+|\d+(?:\.\d+)?)\s*(?:st|nd|rd|th)?\s*(?:troy\s*)?(?:ozt?|grams?|gr?|kilos?|kg)\b/i.test(
       listing.title,
     );

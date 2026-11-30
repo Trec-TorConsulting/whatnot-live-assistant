@@ -3,6 +3,13 @@
 // expected value of the next spin unchanged on average, so waiting never helps by itself; the edge
 // only appears after cheap prizes happen to come off.
 import { formatMoney } from './money';
+import { netLiquidationValue } from './shop';
+import {
+  calculateKellyStake,
+  detectAdvantageGameState,
+  type GameStateSignal,
+  type KellyStake,
+} from './wheelStats';
 export interface WheelSlot {
   label: string;
   total: number;
@@ -55,6 +62,8 @@ export interface WheelOdds {
   // With unpriced prizes left, this counts them as $0, so it's a floor rather than the real value.
   expectedValue: number | null;
   expectedIsFloor: boolean;
+  netRealizedEV: number | null;
+  maxProfitableBid: number | null;
   edge: number | null;
   chanceBeatPrice: number | null;
   topPrize: { label: string; value: number; chance: number } | null;
@@ -66,6 +75,8 @@ export interface WheelOdds {
   // The fewest further spins before a spin could be worth its price (cheapest prizes hit first).
   // 0 means worth it now; null means it never can be, or it can't be known.
   spinsUntilWorth: number | null;
+  gameState?: GameStateSignal;
+  kelly?: KellyStake;
 }
 
 export const prizeSlotLabel = (r: { title: string; detail?: string; inside?: string | null }) =>
@@ -268,6 +279,8 @@ export const wheelOdds = (wheel: WheelState): WheelOdds => {
     slots,
     expectedValue: null,
     expectedIsFloor: false,
+    netRealizedEV: null,
+    maxProfitableBid: null,
     edge: null,
     chanceBeatPrice: null,
     topPrize: null,
@@ -281,12 +294,26 @@ export const wheelOdds = (wheel: WheelState): WheelOdds => {
   const unpriced = live.some((s) => s.value === null);
   const floored = live.some((s) => s.floor && s.value !== null);
   const expectedValue = live.reduce((sum, s) => sum + s.chance * (s.value ?? 0), 0);
+  const netRealizedEV = live.reduce((sum, s) => sum + s.chance * (s.value !== null ? netLiquidationValue(s.value) : 0), 0);
+  const maxProfitableBid = Math.round(netRealizedEV * 100) / 100;
   const top = live.filter((s) => s.value !== null).sort((a, b) => b.value! - a.value!)[0];
   const topValue = top?.value ?? null;
   const topChance = topValue !== null ? live.filter((s) => s.value === topValue).reduce((p, s) => p + s.chance, 0) : 0;
   const beat = price !== null ? live.filter((s) => s.value !== null && s.value > price).reduce((p, s) => p + s.chance, 0) : null;
   const edge = price !== null ? expectedValue - price : null;
   const ends = wheelEnds(live, price);
+
+  const statPrizes = live.map((s) => ({ title: s.label, left: s.left, value: s.value ?? 0 }));
+  const initialSpots = wheel.slots.reduce((n, s) => n + Math.max(0, s.total), 0);
+  const initialValueSum = wheel.slots.reduce((sum, s) => sum + Math.max(0, s.total) * (s.value ?? 0), 0);
+  const initialEV = initialSpots > 0 ? initialValueSum / initialSpots : null;
+  const isCeiling = (title: string, val: number) => {
+    if (topValue !== null && val === topValue) return true;
+    return val >= 100 || (initialEV !== null && val >= initialEV * 2);
+  };
+
+  const gameState = detectAdvantageGameState(statPrizes, initialSpots, initialEV, price, isCeiling);
+  const kelly = price !== null ? calculateKellyStake(statPrizes, price) : undefined;
 
   let verdict: WheelVerdict = 'unclear';
   if (edge !== null && edge >= 0) verdict = 'worth';
@@ -296,11 +323,50 @@ export const wheelOdds = (wheel: WheelState): WheelOdds => {
     ...base,
     expectedValue,
     expectedIsFloor: unpriced || floored,
+    netRealizedEV,
+    maxProfitableBid,
     edge,
     chanceBeatPrice: beat,
     topPrize: top && topValue !== null ? { label: top.label, value: topValue, chance: topChance } : null,
     ...ends,
     verdict,
     spinsUntilWorth: price !== null && !unpriced && !floored ? spinsUntilWorth(wheel.slots, price) : null,
+    gameState,
+    kelly,
   };
+};
+
+export const formatCleanWheelCard = (
+  odds: WheelOdds,
+  opts?: { spinPrice?: number; bankroll?: number },
+): string => {
+  const price = opts?.spinPrice ?? (odds.edge !== null && odds.expectedValue !== null ? odds.expectedValue - odds.edge : null);
+  const spotsLeft = odds.spotsLeft;
+  const totalSpots = odds.slots.reduce((s, slot) => s + slot.total, 0) || spotsLeft;
+  const topCount = odds.top?.left ?? 0;
+  const topText = topCount > 0 ? `${topCount} Ceiling${topCount > 1 ? 's' : ''}` : 'No Ceilings';
+  const paperEV = odds.expectedValue !== null ? formatMoney(odds.expectedValue) : '--';
+  const netEV = odds.netRealizedEV !== null && odds.netRealizedEV !== undefined ? formatMoney(odds.netRealizedEV) : '--';
+  const maxBid = odds.maxProfitableBid !== null && odds.maxProfitableBid !== undefined ? formatMoney(odds.maxProfitableBid) : '--';
+  const hitChance = odds.topPrize ? `${(odds.topPrize.chance * 100).toFixed(1)}%` : '--';
+  const kellyText = odds.kelly && odds.kelly.fraction > 0
+    ? `Max ${(odds.kelly.fraction * 100).toFixed(1)}% bankroll (${formatMoney(odds.kelly.recommendedStake)})`
+    : 'Sit Out (0%)';
+  const stateBadge = odds.gameState?.badgeText ?? 'NORMAL';
+  const signal = odds.verdict === 'worth' && price !== null && (odds.netRealizedEV === null || price <= odds.netRealizedEV)
+    ? `BET (Snipe under ${maxBid})`
+    : odds.verdict === 'worth'
+      ? `CAUTION (Paper +EV, but Net EV is ${netEV})`
+      : 'SIT OUT';
+
+  return [
+    `WHEEL STATUS: ${spotsLeft}/${totalSpots} spots left (${topText})`,
+    `• Paper EV:           ${paperEV}`,
+    `• Net Realized EV:    ${netEV} (after 15% fee/ship friction)`,
+    `• Max Profitable Bid: ${maxBid} (all-in landed cost ceiling)`,
+    `• Hit Probability:    ${hitChance}`,
+    `• Kelly Recommended:  ${kellyText}`,
+    `• Game State:         ${stateBadge}`,
+    `• Signal:             ${signal}`,
+  ].join('\n');
 };

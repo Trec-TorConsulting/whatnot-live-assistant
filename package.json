@@ -1,6 +1,6 @@
 {
   "name": "whatnot-assistant",
-  "version": "0.25.4",
+  "version": "0.25.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "canary": "npx tsx scripts/canary-check.ts",
+    "package-release": "npx tsx scripts/package-release.ts",
     "icons": "node scripts/make-icons.mjs",
     "probe": "vite build --config scripts/probe.config.ts"
   },

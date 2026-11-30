@@ -4,6 +4,7 @@
 // only appears after cheap prizes happen to come off.
 import { formatMoney } from './money';
 import { netLiquidationValue } from './shop';
+import { isHiddenPrize, isNumberedPrize, stripDisambiguation } from './breaks';
 import {
   calculateKellyStake,
   detectAdvantageGameState,
@@ -79,8 +80,39 @@ export interface WheelOdds {
   kelly?: KellyStake;
 }
 
-export const prizeSlotLabel = (r: { title: string; detail?: string; inside?: string | null }) =>
-  [r.title, r.inside || r.detail || ''].map((s) => s.trim()).filter(Boolean).join(' · ');
+export const canonicalSlotLabel = (label: string): string => {
+  if (isNumberedPrize(label) || isHiddenPrize(label)) return label.trim();
+  const parts = label.split(' · ');
+  const cleanHead = stripDisambiguation(parts[0]!);
+  return [cleanHead, ...parts.slice(1)].join(' · ');
+};
+
+export const prizeSlotLabel = (r: { title: string; detail?: string; inside?: string | null }) => {
+  const cleanTitle = stripDisambiguation(r.title);
+  return [cleanTitle, r.inside || r.detail || ''].map((s) => s.trim()).filter(Boolean).join(' · ');
+};
+
+// Groups duplicate slots that share the same canonical label, value, and floor status.
+// Envelope placeholders (Item #1, Envelope #2) remain unmerged individual spots.
+export const aggregateSlots = (slots: WheelSlot[]): WheelSlot[] => {
+  const map = new Map<string, WheelSlot>();
+  for (const s of slots) {
+    if (isNumberedPrize(s.label) || isHiddenPrize(s.label)) {
+      map.set(`unique_${map.size}_${s.label}`, { ...s });
+      continue;
+    }
+    const cleanLabel = canonicalSlotLabel(s.label);
+    const key = `${cleanLabel.toLowerCase()}|${s.value ?? 'null'}|${Boolean(s.floor)}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.total += s.total;
+      existing.left += s.left;
+    } else {
+      map.set(key, { ...s, label: cleanLabel });
+    }
+  }
+  return [...map.values()];
+};
 
 // What a hit does to you at the current spin price.
 export const hitOutcome = (loss: number | null): string | null => {
@@ -202,7 +234,7 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 
 const endOf = (group: SlotOdds[], price: number | null): WheelEnd => {
   const ranked = [...group].sort((a, b) => b.left - a.left || a.label.localeCompare(b.label));
-  const names = [...new Set(ranked.map((s) => s.label))];
+  const names = [...new Set(ranked.map((s) => canonicalSlotLabel(s.label)))];
   const values = group.map((s) => s.value).filter((v): v is number => v !== null);
   const minValue = values.length ? Math.min(...values) : null;
   const maxValue = values.length ? Math.max(...values) : null;
@@ -262,8 +294,9 @@ const spinsUntilWorth = (slots: WheelSlot[], price: number): number | null => {
 };
 
 export const wheelOdds = (wheel: WheelState): WheelOdds => {
-  const spotsLeft = wheel.slots.reduce((n, s) => n + Math.max(0, s.left), 0);
-  const slots = wheel.slots.map((s, index) => ({
+  const effectiveSlots = aggregateSlots(wheel.slots);
+  const spotsLeft = effectiveSlots.reduce((n, s) => n + Math.max(0, s.left), 0);
+  const slots = effectiveSlots.map((s, index) => ({
     index,
     label: s.label,
     left: s.left,
@@ -304,8 +337,8 @@ export const wheelOdds = (wheel: WheelState): WheelOdds => {
   const ends = wheelEnds(live, price);
 
   const statPrizes = live.map((s) => ({ title: s.label, left: s.left, value: s.value ?? 0 }));
-  const initialSpots = wheel.slots.reduce((n, s) => n + Math.max(0, s.total), 0);
-  const initialValueSum = wheel.slots.reduce((sum, s) => sum + Math.max(0, s.total) * (s.value ?? 0), 0);
+  const initialSpots = effectiveSlots.reduce((n, s) => n + Math.max(0, s.total), 0);
+  const initialValueSum = effectiveSlots.reduce((sum, s) => sum + Math.max(0, s.total) * (s.value ?? 0), 0);
   const initialEV = initialSpots > 0 ? initialValueSum / initialSpots : null;
   const isCeiling = (title: string, val: number) => {
     if (topValue !== null && val === topValue) return true;
@@ -330,7 +363,7 @@ export const wheelOdds = (wheel: WheelState): WheelOdds => {
     topPrize: top && topValue !== null ? { label: top.label, value: topValue, chance: topChance } : null,
     ...ends,
     verdict,
-    spinsUntilWorth: price !== null && !unpriced && !floored ? spinsUntilWorth(wheel.slots, price) : null,
+    spinsUntilWorth: price !== null && !unpriced && !floored ? spinsUntilWorth(effectiveSlots, price) : null,
     gameState,
     kelly,
   };

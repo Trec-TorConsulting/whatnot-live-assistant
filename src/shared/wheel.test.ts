@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateSlots,
   emptyWheel,
   extractFloorsFromNotes,
   formatCleanWheelCard,
@@ -10,6 +11,7 @@ import {
   resetSpins,
   undoSpin,
   wheelOdds,
+  type WheelSlot,
   type WheelState,
 } from './wheel';
 
@@ -128,6 +130,47 @@ describe('wheelOdds', () => {
     expect(card).toContain('• Net Realized EV:    $18.78');
     expect(card).toContain('• Max Profitable Bid: $18.78');
     expect(card).toContain('• Hit Probability:    10.0%');
+  });
+
+  it('aggregates duplicate disambiguated slots while preserving envelope placeholders', () => {
+    const rawSlots: WheelSlot[] = [
+      { label: 'random (.01) Wheat cent poor.://', total: 1, left: 1, value: 0.1, floor: true },
+      { label: 'random (.01) Wheat cent poor\\{]]{{', total: 1, left: 1, value: 0.1, floor: true },
+      { label: '•¥ random (.01) Wheat cent poor‘.,;//‘///••¥', total: 1, left: 1, value: 0.1, floor: true },
+      { label: '.. random (.01) Wheat cent poor••~~~~£€<<~{', total: 1, left: 1, value: 0.1, floor: true },
+      { label: '2024 1 oz Silver Eagle - #1', total: 1, left: 1, value: 35 },
+      { label: '2024 1 oz Silver Eagle - #2', total: 1, left: 1, value: 35 },
+      { label: 'Item #1', total: 1, left: 1, value: 100 },
+      { label: 'Item #2', total: 1, left: 1, value: 100 },
+    ];
+
+    const aggregated = aggregateSlots(rawSlots);
+    // 4 wheat cents combine into 1 slot with total=4, left=4
+    const wheatCent = aggregated.find((s) => s.label.includes('Wheat cent'));
+    expect(wheatCent).toBeDefined();
+    expect(wheatCent?.total).toBe(4);
+    expect(wheatCent?.left).toBe(4);
+    expect(wheatCent?.label).toBe('random (.01) Wheat cent poor');
+
+    // 2 Silver Eagles combine into 1 slot with total=2, left=2
+    const eagle = aggregated.find((s) => s.label.includes('Silver Eagle'));
+    expect(eagle).toBeDefined();
+    expect(eagle?.total).toBe(2);
+    expect(eagle?.left).toBe(2);
+    expect(eagle?.label).toBe('2024 1 oz Silver Eagle');
+
+    // Item #1 and Item #2 remain distinct envelope slots
+    const items = aggregated.filter((s) => s.label.startsWith('Item #'));
+    expect(items).toHaveLength(2);
+    expect(items.map((s) => s.label)).toEqual(['Item #1', 'Item #2']);
+
+    // Computing odds on aggregated wheel preserves total spots and odds correctly
+    const state: WheelState = { ...emptyWheel('show1', 0), price: 10, slots: rawSlots, spins: [] };
+    const odds = wheelOdds(state);
+    expect(odds.spotsLeft).toBe(8);
+    // Aggregated slots are present in odds.slots
+    expect(odds.slots.find((s) => s.label.includes('Wheat cent'))?.left).toBe(4);
+    expect(odds.slots.find((s) => s.label.includes('Wheat cent'))?.chance).toBe(4 / 8);
   });
 });
 

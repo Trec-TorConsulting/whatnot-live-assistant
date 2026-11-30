@@ -37,6 +37,15 @@ Any Buy-It-Now listing containing base metals—including `copper`, `cobre`, `br
 
 A sold comp that does not explicitly state that it is copper or base metal SHALL NOT be used to value a copper listing, even if series names, weights, or bullion brands match.
 
+### Requirement: Listing title disambiguation and comp normalization
+Sellers on Whatnot frequently append duplicate suffixes (such as ` - #1`, ` - 2`, `#3`, `(1)`, `copy 1`, or punctuation tags) when listing multiple Buy-It-Now items of the same product.
+The system SHALL strip duplicate disambiguation tags when evaluating BIN listings against sold history comps, reference prices, melt, and wishlists.
+Both sold comp records and listing query titles SHALL be normalized apples-to-apples so that disambiguated items (e.g. `1921 Morgan Dollar - #1` and `1921 Morgan Dollar - #2`) match identically against historical comps for `1921 Morgan Dollar`.
+
+#### Scenario: Shop BIN listing with duplicate suffix matches sold comps
+- **WHEN** a BIN item is titled `1921 Morgan Dollar - #1` and historical sold comps record sales of `1921 Morgan Dollar`
+- **THEN** the system strips the suffix and matches the comps with 100% token accuracy
+
 #### Scenario: 10 oz copper bar titled with coin design
 - **WHEN** the shop inventory includes a "10 oz Copper Bar - Morgan Dollar Design" listed at $25, and spot silver is $32/oz
 - **THEN** the system does NOT compute a $320 silver melt floor, does NOT comp against unlabeled 10 oz silver bars, and does NOT badge the item as an under-melt steal

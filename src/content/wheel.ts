@@ -8,7 +8,7 @@ import type { LiveSession, Lot } from '../shared/live';
 import { formatMoney } from '../shared/money';
 import { getItem, onItemChanged } from '../shared/storage';
 import { MINUTE, SECOND } from '../shared/time';
-import { emptyWheel, hitOutcome, prizeSlotLabel, wheelOdds, type WheelEnd } from '../shared/wheel';
+import { aggregateSlots, emptyWheel, hitOutcome, prizeSlotLabel, wheelOdds, type WheelEnd } from '../shared/wheel';
 import { checkEnvelopes, checkNamedPrizes } from './envelopes';
 import { every } from './lifecycle';
 import { liveSession, onLive } from './live';
@@ -37,7 +37,7 @@ export const wheelView = (
   const o = wheelOdds({
     ...emptyWheel(b.id, b.fetchedAt),
     price,
-    slots: rows.map((r) => ({ label: prizeSlotLabel(r), total: r.left, left: r.left, value: r.value, floor: r.floor })),
+    slots: aggregateSlots(rows.map((r) => ({ label: prizeSlotLabel(r), total: r.left, left: r.left, value: r.value, floor: r.floor }))),
   });
   const left = spotsLeft(b);
   const hasPrice = price !== null && price > 0;

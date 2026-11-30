@@ -14,6 +14,7 @@ import {
   prizeQuantity,
   prizeValueKey,
   spotsLeft,
+  stripDisambiguation,
   wheelTitleKey,
   wheelValueKey,
 } from './breaks';
@@ -88,6 +89,34 @@ describe('hidden prizes', () => {
     expect(prizeIdentity('VAULTBOX SELECT BOX RIP/SHIP')).toBe('vaultbox select box rip/ship');
     expect(prizeIdentity('1/10 oz gold')).toBe('1/10 oz gold');
     expect(prizePriceKey({ title: 'Item #1', detail: '' })).not.toBe(prizePriceKey({ title: 'Item #2', detail: '' }));
+  });
+
+  it('strips duplicate disambiguation noise while preserving years, coin specs, and envelopes', () => {
+    // Live show examples (cryptomike1 wheel show)
+    expect(stripDisambiguation("Crypto's Snag & Grab - #1")).toBe("Crypto's Snag & Grab");
+    expect(stripDisambiguation("Crypto's Snag & Grab - #26")).toBe("Crypto's Snag & Grab");
+    expect(stripDisambiguation('2024 1 oz Silver Eagle #1')).toBe('2024 1 oz Silver Eagle');
+    expect(stripDisambiguation('1921 Morgan Dollar - 1')).toBe('1921 Morgan Dollar');
+    expect(stripDisambiguation('1921 Morgan Dollar (1)')).toBe('1921 Morgan Dollar');
+    expect(stripDisambiguation('1921 Morgan Dollar [2]')).toBe('1921 Morgan Dollar');
+    expect(stripDisambiguation('1921 Morgan Dollar copy 3')).toBe('1921 Morgan Dollar');
+
+    // Noisy floor padding from live shows
+    expect(stripDisambiguation('•¥ random (.01) Wheat cent poor‘.,;//‘///••¥')).toBe('random (.01) Wheat cent poor');
+    expect(stripDisambiguation('random (.01) Wheat cent poor.://')).toBe('random (.01) Wheat cent poor');
+    expect(stripDisambiguation('random (.01) Wheat cent poor\\{]]{{')).toBe('random (.01) Wheat cent poor');
+    expect(stripDisambiguation('.. random (.01) Wheat cent poor••~~~~£€<<~{')).toBe('random (.01) Wheat cent poor');
+
+    // Preservation of 4-digit years and grades
+    expect(stripDisambiguation('1921 Morgan Dollar 1921')).toBe('1921 Morgan Dollar 1921');
+    expect(stripDisambiguation('1921 Morgan Dollar (MS65)')).toBe('1921 Morgan Dollar (MS65)');
+    expect(stripDisambiguation('Wheat cent (floor)')).toBe('Wheat cent (floor)');
+
+    // Preservation of numbered envelope/box placeholders
+    expect(stripDisambiguation('Item #1')).toBe('Item #1');
+    expect(stripDisambiguation('Item #50')).toBe('Item #50');
+    expect(stripDisambiguation('Envelope #2')).toBe('Envelope #2');
+    expect(stripDisambiguation('Spot #3')).toBe('Spot #3');
   });
 
   it('treats a prize as hidden when the detail is the envelope, and matches sold hits by stem', () => {

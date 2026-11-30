@@ -1,4 +1,4 @@
-import { isNumberedPrize, MAX_HITS, pendingSpins, prizeKey, scopedKey, spotsLeft, wheelTitleKey, type BreakSnapshot } from '../../shared/breaks';
+import { isNumberedPrize, MAX_HITS, pendingSpins, prizeKey, scopedKey, spotsLeft, stripDisambiguation, wheelTitleKey, type BreakSnapshot } from '../../shared/breaks';
 import { manifestFrom, type AiManifestResult } from '../../shared/prizeValue';
 import { envelopeSummary, hiddenManifestShare, numberedShare, unmatchedEnvelopes, wheelRows, type EnvelopeBoard } from '../../shared/envelopes';
 import { UNUSUAL, bigHitCheck, chanceWorthWithin, nextSpinTurnsWorth, spinPrices, type StatPrize } from '../../shared/wheelStats';
@@ -18,6 +18,7 @@ import {
 } from '../../shared/storage';
 import { SECOND } from '../../shared/time';
 import {
+  aggregateSlots,
   emptyWheel,
   formatWheelSlots,
   hitSlot,
@@ -83,10 +84,13 @@ const valueFor = (key: string, titleKey: string): { value: number | null; auto: 
 };
 
 // A spin only names the title; when that title was listed in more than one condition, the
-// cheaper one counts.
+// cheaper one counts. Disambiguation suffixes (e.g. #1, - 1) match base prize valuations.
 const hitValue = (b: BreakSnapshot, title: string) => {
+  const clean = stripDisambiguation(title);
   const t = prizeKey(title);
-  const found = (b.titleKeys[t] ?? [t])
+  const cleanKey = prizeKey(clean);
+  const keys = [...new Set([...(b.titleKeys[t] ?? [t]), ...(b.titleKeys[cleanKey] ?? [cleanKey])])];
+  const found = keys
     .map((k) => valueFor(scopedKey(b.id, title, k), wheelTitleKey(b.id, title)).value)
     .filter((v): v is number => v !== null);
   return found.length ? Math.min(...found) : null;
@@ -259,7 +263,7 @@ const renderAuto = (b: BreakSnapshot) => {
   const state: WheelState = {
     ...emptyWheel(b.id, b.fetchedAt),
     price,
-    slots: rows.map((r) => ({ label: prizeSlotLabel(r), total: r.left, left: r.left, value: r.value, floor: r.floor })),
+    slots: aggregateSlots(rows.map((r) => ({ label: prizeSlotLabel(r), total: r.left, left: r.left, value: r.value, floor: r.floor }))),
   };
   const o = wheelOdds(state);
   const left = spotsLeft(b);
